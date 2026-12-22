@@ -14,21 +14,12 @@ def base(u,t,centre):
     return s+f'<path d="{octo(o,c)}" fill="url(#{u}c)"/><path d="{octo(i,c-(i-o)*.59)}" fill="url(#{u}v)"/>'
 def lignes(L,w,op,col=K,a=5.4):
     return f'<path d="'+''.join(f'M{a} {x}H{64-a}M{x} {a}V{64-a}' for x in L)+f'" stroke="{col}" stroke-width="{w}" stroke-opacity="{op}"/>'
-def disque(u,t,r):
-    R=r*1.5
-    st=''.join(f'<stop offset="{o}" stop-color="{K}" stop-opacity="{a}"/>' for o,a in((.2,.9),(.4,.77),(.55,.57),(.67,.38),(.8,.17),(.9,.05),(1,0)))
-    return f'<defs><radialGradient id="{u}f" gradientUnits="userSpaceOnUse" cx="32" cy="32" r="{R}">{st}</radialGradient></defs><path d="M32 {32-R}A{R} {R} 0 0 0 32 {32+R}Z" fill="url(#{u}f)"/><path d="M32 {32-r}A{r} {r} 0 0 1 32 {32+r}Z" fill="{K}"/>'
-def A(u,t): return base(u,t,0)+disque(u,t,17 if t>32 else 18)
 def B(u,t):
     if t>32: return base(u,t,1)+lignes([18.7,45.3],1.1,.55)+lignes([32],1.1,.55)+f'<path d="M32 25V39M25 32H39" stroke="{K}" stroke-width="2.8"/>'
     p=64/t; n={16:(5,10),20:(6,13),24:(7,16),32:(10,21)}[t]
     return base(u,t,1)+lignes([round((k+.5)*p,2) for k in n],round(p,2),.75,a=round(p,2))
-def C(u,t):
-    if t<=32: return A(u,t)
-    q=[18.7,45.3]
-    return base(u,t,0)+lignes(q+[32],.9,.32)+disque(u,t,17)+f'<path d="M45.3 21.400V42.600M32 32H49M32 18.700H42.700M32 45.300H42.700" stroke="#fff" stroke-width=".9" stroke-opacity=".28"/>'
-V={'Mise au point':A,'Verre quadrillé':B,'Les deux réunies':C}
-NOMS={'Mise au point':'mise-au-point','Verre quadrillé':'verre-quadrille','Les deux réunies':'reunies'}
+V={'Verre quadrillé':B}
+NOMS={'Verre quadrillé':'depoli'}
 def svg(n,t,u='i'): return f'<svg xmlns="http://www.w3.org/2000/svg" width="{t}" height="{t}" viewBox="0 0 64 64">{V[n](u,t)}</svg>'
 if __name__=='__main__':
     from pathlib import Path
