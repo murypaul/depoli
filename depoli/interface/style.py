@@ -8,6 +8,7 @@ QWidget#etat { border-top: 1px solid #464646; }
 QLabel { color: #ededed; background: transparent; }
 QLabel#discret, QWidget#etat QLabel { color: #b8b8b8; }
 QWidget#etat QLabel { font-size: 13px; }
+QLabel#valeur:hover { background: #383838; border-radius: 4px; }
 QLabel#nom { font-weight: 600; }
 QPushButton { background: transparent; color: #ededed; border: 2px solid transparent; border-radius: 7px;
               padding: 4px 9px; min-height: 26px; }
@@ -39,7 +40,11 @@ QScrollArea#infos { border: 0; border-left: 1px solid #464646; background: #2626
 QWidget#contenu { background: #262626; }
 QWidget#puce, QWidget#pas, QFrame#dialogue { background: #262626; border: 1px solid #464646; border-radius: 9px; }
 QWidget#puce QLabel, QWidget#pas QLabel, QFrame#dialogue QLabel { border: 0; }
-QLabel#modifie { color: #e0b468; font-weight: 600; }
+QWidget#modification { background: rgba(38, 38, 38, 140); border: 0; border-radius: 7px; }
+QWidget#modification:hover { background: #262626; }
+QWidget#modification QLabel, QWidget#modification QPushButton { font-size: 12px; }
+QWidget#modification QPushButton { min-height: 18px; padding: 0 6px; }
+QLabel#modifie { color: #e0c48c; }
 QPushButton#pas_a_pas { min-height: 24px; min-width: 16px; padding: 2px 6px; }
 QPushButton#plein_texte:checked { background: #d0d0d0; color: #1a1a1a; }
 QWidget#segment { background: #1e1e1e; border-radius: 8px; }

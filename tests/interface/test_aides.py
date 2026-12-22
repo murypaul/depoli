@@ -24,6 +24,16 @@ def test_curseurs(fenetre, ecrire):
     assert w.bas.exposition.value() == 40
 
 
+def test_clic_sur_la_valeur(fenetre, ecrire):
+    w = fenetre(ecrire('a.png', fabrique.hasard(30, 30)))
+    w.bas.exposition.setValue(12)
+    w.bas.contraste.setValue(-30)
+    souris(w.bas.v_exposition, QEvent.MouseButtonPress, w.bas.v_exposition.rect().center())
+    assert (w.vue.reglages.exposition, w.vue.reglages.contraste) == (0, -30) and w.bas.exposition.value() == 0
+    souris(w.bas.v_contraste, QEvent.MouseButtonPress, w.bas.v_contraste.rect().center())
+    assert w.vue.reglages.contraste == 0 and not w.vue.modifie
+
+
 def test_fleches_sur_un_curseur(fenetre, qtbot, ecrire):
     ecrire('b.png', fabrique.hasard(30, 30))
     w = fenetre(ecrire('a.png', fabrique.hasard(30, 30)))

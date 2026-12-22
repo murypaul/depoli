@@ -1,24 +1,43 @@
-"""Lumière d'un RTI : disque qui la place, et choix du rendu."""
+"""Lumière d'un RTI : disque et curseurs qui la placent, et choix du rendu."""
 import math
 
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
 
 from depoli import textes
-from depoli.interface.widgets import Curseur, bouton
+from depoli.interface.widgets import Curseur, Valeur, bouton, discret, groupe
 from depoli.lecture import rti
 
 
-class Disque(QWidget):
-    """La lumière vue de face : centre de face, bord rasant. Verre dépoli quadrillé, éclairé de ce côté."""
+def vers_disque(x, y):
+    """Place sur le disque de la direction (x, y) : du centre au bord, la hauteur baisse régulièrement de 90° à 0°."""
+    n = min(math.hypot(x, y), 1.0)
+    k = math.asin(n) / (math.pi / 2) / n if n else 0.0
+    return x * k, y * k
 
-    tire = Signal(float, float)    # x vers la droite, y vers le haut ; le disque a un rayon de 1
-    COTE, PAS = 104, .05
+
+def depuis_disque(x, y):
+    """Direction de la lumière pour une place sur le disque, ramenée au bord si elle en sort."""
+    n = math.hypot(x, y)
+    k = math.sin(min(n, 1.0) * math.pi / 2) / n if n else 0.0
+    return x * k, y * k
+
+
+def angles(x, y):
+    """(azimut depuis le haut, sens horaire ; hauteur sur le plan de l'image), en degrés."""
+    return math.degrees(math.atan2(x, y)) % 360, math.degrees(math.acos(min(math.hypot(x, y), 1.0)))
+
+
+class Disque(QWidget):
+    """La lumière : centre de face, bord rasant. Verre dépoli quadrillé, éclairé de ce côté."""
+
+    tire = Signal(float, float)    # direction : x vers la droite, y vers le haut
+    COTE, PAS = 160, 1 / 45    # une flèche : 2° de hauteur
 
     def __init__(self):
         super().__init__()
-        self.x = self.y = 0.0
+        self.x = self.y = 0.0    # place sur le disque, de rayon 1
         self.setFixedSize(self.COTE, self.COTE)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.CrossCursor)
@@ -26,7 +45,7 @@ class Disque(QWidget):
         self.setAccessibleName(textes.LUMIERE)
 
     def placer(self, x, y):
-        self.x, self.y = x, y
+        self.x, self.y = vers_disque(x, y)
         self.update()
 
     def paintEvent(self, _):
@@ -61,9 +80,7 @@ class Disque(QWidget):
 
     def _viser(self, pos):
         r = self.COTE / 2 - 7
-        x, y = (pos.x() - self.COTE / 2) / r, (self.COTE / 2 - pos.y()) / r
-        n = math.hypot(x, y)
-        self.tire.emit(x / n, y / n) if n > 1 else self.tire.emit(x, y)
+        self.tire.emit(*depuis_disque((pos.x() - self.COTE / 2) / r, (self.COTE / 2 - pos.y()) / r))
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -81,15 +98,16 @@ class Disque(QWidget):
         if pas is None:
             super().keyPressEvent(e)
         else:
-            self.tire.emit(self.x + pas[0] * self.PAS, self.y + pas[1] * self.PAS)
+            self.tire.emit(*depuis_disque(self.x + pas[0] * self.PAS, self.y + pas[1] * self.PAS))
 
 
 class Lampe(QWidget):
-    """Sur l'image, pour un RTI : disque de lumière et choix du rendu."""
+    """Sur l'image, pour un RTI : disque de lumière, curseurs au degré près et choix du rendu."""
 
     def __init__(self, vue):
         super().__init__(vue)
         self.setObjectName('puce')
+        self.vue = vue
         self.disque = Disque()
         self.disque.tire.connect(vue.eclairer)
         self.boutons = {}
@@ -97,10 +115,25 @@ class Lampe(QWidget):
         boite.setContentsMargins(6, 6, 6, 6)
         boite.setSpacing(2)
         boite.addWidget(self.disque, 0, Qt.AlignHCenter)
+        self.azimut, self.hauteur = Curseur(0, 359, 1), Curseur(0, 90, 1, repos=90)
+        self.v_azimut, self.v_hauteur = Valeur(self.azimut, '359°'), Valeur(self.hauteur, '359°')
+        grille = QGridLayout()
+        grille.setContentsMargins(2, 0, 2, 4)
+        grille.setVerticalSpacing(2)
+        for rang, (nom, curseur, valeur) in enumerate(((textes.AZIMUT, self.azimut, self.v_azimut),
+                                                       (textes.HAUTEUR, self.hauteur, self.v_hauteur))):
+            curseur.setAccessibleName(nom)
+            curseur.valueChanged.connect(self._orienter)
+            curseur.setMaximumWidth(400)    # toute la largeur du panneau
+            valeur.setAlignment(Qt.AlignRight)
+            grille.addWidget(discret(nom), 2 * rang, 0)
+            grille.addWidget(valeur, 2 * rang, 1, Qt.AlignRight)
+            grille.addWidget(curseur, 2 * rang + 1, 0, 1, 2)
+        boite.addLayout(grille)
         for cle in rti.RENDUS:
             b = bouton(textes.RENDUS[cle], lambda c=cle: vue.choisir_rendu(c), coche=True)
             self.boutons[cle] = b
-            boite.addWidget(b)
+        boite.addWidget(groupe(*self.boutons.values(), ecart=2), 0, Qt.AlignHCenter)
         self.force = Curseur(0, 100, 5)
         self.force.setAccessibleName(textes.FORCE)
         self.force.setToolTip(textes.FORCE)
@@ -108,10 +141,27 @@ class Lampe(QWidget):
         boite.addWidget(self.force, 0, Qt.AlignHCenter)
         self.hide()
 
+    def _orienter(self):
+        """Lumière d'après les curseurs. De face, l'azimut n'a pas d'effet : le curseur le garde pour la suite."""
+        azimut = math.radians(self.azimut.value())
+        n = math.sin(math.radians(90 - self.hauteur.value()))    # 0 exactement, de face
+        self.v_azimut.setText(textes.DEGRES.format(self.azimut.value()))
+        self.vue.eclairer(n * math.sin(azimut), n * math.cos(azimut))
+
     def montrer(self, vue):
         k = vue.cote_lumiere
         a = vue.aides[k]
-        self.disque.placer(*vue.direction(k))
+        x, y = vue.direction(k)
+        self.disque.placer(x, y)
+        azimut, hauteur = (round(v) for v in angles(x, y))
+        if hauteur == 90:
+            azimut = self.azimut.value()
+        for curseur, etiquette, v in ((self.azimut, self.v_azimut, azimut % 360),
+                                      (self.hauteur, self.v_hauteur, hauteur)):
+            curseur.blockSignals(True)
+            curseur.setValue(v)
+            curseur.blockSignals(False)
+            etiquette.setText(textes.DEGRES.format(v))
         for cle, b in self.boutons.items():
             b.setChecked(a.rendu_rti == cle)
         self.force.blockSignals(True)

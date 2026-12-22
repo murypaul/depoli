@@ -16,6 +16,7 @@ from reference import _srgb_inv as oetf
 from depoli import copie, orientation, textes
 from depoli.interface import menus
 from depoli.lecture import charge, dossier, fichier, rti
+from depoli.orientation import DROITE
 from outils import glisser, pixels, souris, touche
 
 
@@ -71,6 +72,30 @@ def _image_entiere(w, ref):
     return a[oy:oy + h, ox:ox + w_]
 
 
+def test_curseurs_de_lumiere(fenetre, qtbot, ptm):
+    w = fenetre(ptm[0])
+    v, lampe = w.vue, w.flottants.lampe
+    assert (lampe.azimut.value(), lampe.hauteur.value()) == (0, 90)
+    lampe.azimut.setValue(120)    # de face : sans effet, mais retenu
+    assert v.direction() == (0, 0) and not v.modifie and lampe.azimut.value() == 120
+    for hauteur in (1, 7, 60):    # au degré près, jusqu'au bord
+        lampe.hauteur.setValue(hauteur)
+        n = math.cos(math.radians(hauteur))
+        assert v.direction() == pytest.approx((n * math.sin(math.radians(120)), n * math.cos(math.radians(120))))
+        assert w.etat.direction.text() == f'Lumière : azimut 120°, hauteur {hauteur}°'
+        assert (lampe.v_azimut.text(), lampe.v_hauteur.text()) == ('120°', f'{hauteur}°')
+        assert math.hypot(lampe.disque.x, lampe.disque.y) == pytest.approx((90 - hauteur) / 90)
+    v.tourner(DROITE)    # la lumière tourne avec l'objet, le curseur suit
+    assert (lampe.azimut.value(), lampe.hauteur.value()) == (210, 60)
+    touche(lampe.hauteur, Qt.Key_Left)
+    assert lampe.hauteur.value() == 59 and w.navigation.courant.endswith('.ptm')
+    clic(lampe.hauteur, QPoint(9, 5), genre=QEvent.MouseButtonDblClick)
+    assert v.direction() == (0, 0) and lampe.azimut.value() == 210
+    lampe.hauteur.setValue(30)
+    clic(lampe.v_hauteur, QPoint(3, 3))    # un clic sur la valeur aussi
+    assert v.direction() == (0, 0) and lampe.hauteur.value() == 90
+
+
 def test_disque_et_ctrl_glisser(fenetre, qtbot, ptm):
     chemin, reference = ptm
     w = fenetre(chemin)
@@ -82,10 +107,13 @@ def test_disque_et_ctrl_glisser(fenetre, qtbot, ptm):
     assert w.vue.direction() == pytest.approx((1, 0)) and w.etat.direction.text() == 'Lumière : azimut 90°, hauteur 0°'
     d.setFocus()
     nom = w.navigation.courant
-    for _ in range(10):
+    for _ in range(15):    # 2° par flèche : du bord à 30° de hauteur
         touche(d, Qt.Key_Left)
+    assert w.vue.direction() == pytest.approx((math.cos(math.radians(30)), 0)) and w.navigation.courant == nom
     touche(d, Qt.Key_Up)
-    assert w.vue.direction() == pytest.approx((.5, .05)) and w.navigation.courant == nom
+    assert w.vue.direction()[1] > 0
+    glisser(d, QPoint(c, c), QPoint(c, c - r // 3))    # au tiers du rayon : 60°
+    assert math.degrees(math.acos(w.vue.direction()[1])) == pytest.approx(60, abs=1)
     clic(d, QPoint(c, c), genre=QEvent.MouseButtonDblClick)
     assert w.vue.direction() == (0, 0)
     # Ctrl + glisser sur l'image : vers le haut de l'écran, lumière du haut ; ni déplacement ni zoom
@@ -97,7 +125,7 @@ def test_disque_et_ctrl_glisser(fenetre, qtbot, ptm):
     clic(v, haut, Qt.ControlModifier, QEvent.MouseMove)
     clic(v, haut, Qt.ControlModifier, QEvent.MouseButtonRelease)
     x, y = v.direction()
-    assert abs(x) < .02 and y == pytest.approx(.5, abs=.02) and (v.ajuste, v.origine()) == avant
+    assert abs(x) < .02 and y == pytest.approx(math.sqrt(.5), abs=.02) and (v.ajuste, v.origine()) == avant
     assert np.abs(_image_entiere(w, reference((x, y))) - reference((x, y))).max() <= 2
     # sans Ctrl : le glisser déplace, le clic reste au 1:1
     glisser(v, milieu, milieu + QPoint(30, 0))
@@ -188,7 +216,8 @@ def test_reduction_exacte_a_l_arret(fenetre, qtbot, tmp_path, pas):
     attendu = _reduction(f.reference_ptm(c, rvb, (.3, .2)), pas)
 
     def vue_de_l_image():
-        """Bas gauche de l'image affichée (la lumière et la pastille couvrent les coins hauts) et sa référence."""
+        """Bas gauche de l'image affichée (la pastille couvre le coin haut) et sa référence."""
+        w.flottants.lampe.hide()    # couvre une partie de la zone comparée
         a = pixels(v.grab())
         ox, oy = v.origine()
         y0, y1 = max(-oy, 0) + 200, min(v.height() - oy, h // pas)
@@ -251,7 +280,7 @@ def test_meme_image_et_lumiere_liee(fenetre, qtbot, ptm):
     w.flottants.lampe.boutons['relief'].click()
     assert lumieres() == [(-.5, 0), (0, .6)] and [a.rendu_rti for a in v.aides] == ['naturel', 'relief']
     v.activer(0)
-    assert w.flottants.lampe.disque.x == -.5 and w.flottants.lampe.boutons['naturel'].isChecked()
+    assert w.flottants.lampe.disque.x == pytest.approx(-1 / 3) and w.flottants.lampe.boutons['naturel'].isChecked()
     w.haut.b_lier.click()    # lier ne change rien
     assert lumieres() == [(-.5, 0), (0, .6)] and [a.rendu_rti for a in v.aides] == ['naturel', 'relief']
     v.eclairer(.2, .1)    # le réglage suivant va aux deux ; le rendu, pas touché, reste propre à chacun

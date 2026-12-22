@@ -153,7 +153,7 @@ Publier : numéro dans `depoli/__init__.py`, commit, étiquette `vX.Y.Z`, `outil
 
 Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 termes), dossier Relight (`info.json` : ptm et hsh en rgb ou lrgb, rbf en mycc). Un dossier Relight s'ouvre par son `info.json` ou par dépôt du dossier. PTM compressé JPEG : lu d'après le code de Relight, jamais essayé sur un fichier réel.
 
-- Lumière : disque en haut à droite, ou Ctrl+glisser sur l'image. Azimut : 0° en haut de l'écran, sens horaire. Hauteur sur le plan de l'image (90° : de face). La lumière reste attachée à l'objet quand l'affichage tourne.
+- Lumière : disque en haut à droite, ou Ctrl+glisser sur l'image ; du centre au bord, la hauteur baisse régulièrement de 90° à 0°. Curseurs d'azimut et de hauteur, au degré. Azimut : 0° en haut de l'écran, sens horaire. Hauteur sur le plan de l'image (90° : de face). La lumière reste attachée à l'objet quand l'affichage tourne.
 - Naturel : le modèle du fichier, sRGB supposé.
 - Relief : normales en fausses couleurs (x rouge, y vert, z bleu ; plat : 128, 128, 255). Normale : solution de trois luminances du modèle sous des lumières à 45° de hauteur, azimuts 90°, 210° et 330°.
 - Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.

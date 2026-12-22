@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QWidget
 from depoli import pipette, rendu, textes
 from depoli.filtres import AUCUN, Filtres, Mesure
 from depoli.interface import dessin
+from depoli.interface.lumiere import depuis_disque
 from depoli.lecture import rti, zones
 from depoli.orientation import DROIT, MIROIR_H, MIROIR_V, appliquer, composer, transposee
 
@@ -974,13 +975,13 @@ class Vue(QWidget):
         self._signaler()
 
     def _viser(self, pos):
-        """Ctrl + glisser : la lumière vient du point visé, mesuré depuis le centre de la vue."""
+        """Ctrl + glisser : la vue sert de disque, centré sur elle."""
         k = self.cote_lumiere
         x, L = self.volet(k)[:2]
         H = self.taille()[1]
         bx, by = self.pixel_ecran(pos)
         rayon = max(min(L, H) / 2, 1)
-        self.eclairer((bx - x - L / 2) / rayon, (H / 2 - by) / rayon, k)
+        self.eclairer(*depuis_disque((bx - x - L / 2) / rayon, (H / 2 - by) / rayon), k)
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton and self._eclaire:

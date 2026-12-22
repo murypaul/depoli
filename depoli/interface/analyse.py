@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QVBoxLayout, QWid
 
 from depoli import pipette, textes
 from depoli.interface.vue import BASCULE, DIFFERENCE
-from depoli.interface.widgets import Curseur, bouton, discret, groupe
+from depoli.interface.widgets import Curseur, Valeur, bouton, discret, groupe
 from depoli.lecture import rti
 
 
@@ -73,7 +73,7 @@ class Panneau(QWidget):
         self.local = Curseur(0, 100, 5)
         self.local.setAccessibleName(textes.CONTRASTE_LOCAL)
         self.local.valueChanged.connect(vue.contraster)
-        self.v_local = QLabel()
+        self.v_local = Valeur(self.local, '')
         self.v_local.setMinimumWidth(30)
         self.b_canaux = [bouton(nom, lambda c=c: self._canal(c), coche=True)
                          for c, nom in enumerate(textes.NOMS_CANAUX)]

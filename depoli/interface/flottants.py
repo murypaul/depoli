@@ -56,13 +56,15 @@ class Flottants(QObject):
 
     def _creer_pastille(self):
         self.puce = QWidget(self.vue)
-        self.puce.setObjectName('puce')
+        self.puce.setObjectName('modification')
+        self.puce.setAttribute(Qt.WA_Hover)
         modifie = QLabel(textes.MODIFIE)
         modifie.setObjectName('modifie')
         self.b_retablir = bouton(textes.RETABLIR, self.vue.retablir, infobulle=textes.RETABLIR_BULLE)
         self.b_copie = bouton(textes.COPIE_MENU, lambda: self.fenetre.copies.ouvrir())
         boite = QHBoxLayout(self.puce)
-        boite.setContentsMargins(12, 3, 4, 3)
+        boite.setContentsMargins(9, 1, 3, 1)
+        boite.setSpacing(2)
         for w in (modifie, self.b_retablir, self.b_copie):
             boite.addWidget(w)
 

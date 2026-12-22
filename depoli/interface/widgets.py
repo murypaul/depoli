@@ -2,6 +2,7 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QWidget
 
+from depoli import textes
 from depoli.interface.pictogrammes import icone
 
 
@@ -80,11 +81,11 @@ class Nom(QLabel):
 
 
 class Curseur(QSlider):
-    """Curseur par crans ; le clic place, le double-clic remet à zéro."""
+    """Curseur par crans ; le clic place, le double-clic remet la valeur de repos."""
 
-    def __init__(self, mini, maxi, cran):
+    def __init__(self, mini, maxi, cran, repos=0):
         super().__init__(Qt.Horizontal)
-        self.cran = cran
+        self.cran, self.repos = cran, repos
         self.setRange(mini, maxi)
         self.setSingleStep(cran)
         self.setPageStep(cran * 5)
@@ -109,9 +110,30 @@ class Curseur(QSlider):
     def mouseReleaseEvent(self, e):
         self._tenu = False
 
+    def remettre(self):
+        """Valeur de repos."""
+        if self.value() != self.repos:
+            self.setValue(self.repos)
+        else:    # déjà au repos : le signaler, l'autre image d'une comparaison liée peut ne pas y être
+            self.valueChanged.emit(self.repos)
+
     def mouseDoubleClickEvent(self, e):
         self._tenu = False
-        if self.value():
-            self.setValue(0)
-        else:    # déjà à zéro : le signaler, l'autre image d'une comparaison liée peut ne pas y être
-            self.valueChanged.emit(0)
+        self.remettre()
+
+
+class Valeur(QLabel):
+    """Valeur d'un curseur ; un clic remet celle de repos."""
+
+    def __init__(self, curseur, modele):
+        super().__init__()
+        self.curseur = curseur
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(modele))
+        self.setAttribute(Qt.WA_Hover)
+        self.setObjectName('valeur')
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(textes.REMETTRE.format(curseur.repos))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.curseur.remettre()

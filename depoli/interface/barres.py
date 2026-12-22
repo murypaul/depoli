@@ -1,14 +1,13 @@
 """Barres de la fenêtre : en-tête, outils en bas, état."""
-import math
-
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from depoli import textes
 from depoli.interface.analyse import mentions_analyse
+from depoli.interface.lumiere import angles
 from depoli.interface.vue import COTE, RIDEAU
-from depoli.interface.widgets import Curseur, Nom, bouton, discret, groupe
+from depoli.interface.widgets import Curseur, Nom, Valeur, bouton, discret, groupe
 from depoli.lecture import rti, zones
 from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V
 
@@ -137,7 +136,8 @@ class BarreOutils(Barre):
             return bouton(texte, action, infobulle=infobulle, dessin=dessin, coche=coche, accessible=accessible)
 
         def curseur(libelle, mini, maxi, cran, action):
-            valeur, glissiere = QLabel(), Curseur(mini, maxi, cran)
+            glissiere = Curseur(mini, maxi, cran)
+            valeur = Valeur(glissiere, '')
             valeur.setMinimumWidth(52)
             glissiere.setAccessibleName(libelle)
             glissiere.valueChanged.connect(action)
@@ -249,10 +249,8 @@ class BarreEtat(QWidget):
         k = vue.cote_lumiere
         texte = ''
         if k is not None:
-            x, y = vue.direction(k)
-            azimut = round(math.degrees(math.atan2(x, y))) % 360
-            hauteur = round(math.degrees(math.acos(min(math.hypot(x, y), 1.0))))
-            texte = textes.DIRECTION.format(azimut, hauteur)
+            azimut, hauteur = angles(*vue.direction(k))
+            texte = textes.DIRECTION.format(round(azimut) % 360, round(hauteur))
         self.direction.setText(texte)
         self.direction.setVisible(bool(texte))
 

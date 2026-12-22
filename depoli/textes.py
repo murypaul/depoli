@@ -76,6 +76,7 @@ RETOURNER_V = 'Retourner verticalement'
 AVEC_TOUCHE = '{} ({})'
 EXPOSITION = 'Exposition'
 CONTRASTE = 'Contraste'
+REMETTRE = 'Clic : remettre à {}'
 IL = '{} IL'
 NEGATIF = 'Négatif'
 NEGATIF_BULLE = 'N'
@@ -267,6 +268,7 @@ TOUCHES = (
 
 LUMIERE = 'Lumière'
 LUMIERE_BULLE = "Ctrl+glisser sur l'image ; double-clic : de face"
+AZIMUT, HAUTEUR, DEGRES = 'Azimut', 'Hauteur', '{}°'
 RENDUS = {'naturel': 'Naturel', 'reflets': 'Reflets', 'relief': 'Relief'}
 FORCE = 'Force des reflets'
 MEME_IMAGE = 'Même image'
