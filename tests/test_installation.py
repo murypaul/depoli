@@ -190,7 +190,7 @@ def test_e11_05_archive_reproductible(tmp_path):
     assert sommes[0] == sommes[1] and 'depoli-1.0.0.tar.gz' in sommes[0] and 'v1.0.0' in sommes[0]
     source = miseajour.deballer(tmp_path / 'a' / 'depoli-1.0.0.tar.gz', tmp_path / 'x', '1.0.0')
     assert sorted(f.name for f in source.iterdir()) == [
-        'LICENSE', 'README.md', 'dependances.txt', 'depoli', 'docs', 'installer.sh', 'pyproject.toml']
+        'CHANGELOG.md', 'LICENSE', 'README.md', 'dependances.txt', 'depoli', 'docs', 'installer.sh', 'pyproject.toml']
 
 
 def test_e11_05_de_bout_en_bout(tmp_path, monkeypatch):

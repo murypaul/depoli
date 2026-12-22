@@ -6,7 +6,7 @@ set -euo pipefail
 
 racine=$(cd "$(dirname "$0")/.." && pwd)
 sortie=${1:-$racine/build}
-contenu=(depoli docs installer.sh dependances.txt pyproject.toml LICENSE README.md)
+contenu=(depoli docs installer.sh dependances.txt pyproject.toml LICENSE README.md CHANGELOG.md)
 
 if [ -e "$racine/.git" ]; then
     annonce=$(git -C "$racine" show HEAD:depoli/__init__.py)

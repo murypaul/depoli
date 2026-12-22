@@ -113,7 +113,7 @@ python3 -m venv .venv && .venv/bin/pip install -r dependances.txt pytest pytest-
 .venv/bin/pytest && .venv/bin/ruff check .
 ```
 
-Voir [docs/architecture.md](docs/architecture.md).
+Voir [docs/architecture.md](docs/architecture.md) et le [journal des modifications](CHANGELOG.md).
 
 ## Licence
 

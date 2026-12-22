@@ -1,0 +1,23 @@
+# Journal des modifications
+
+Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les numéros de version suivent [Semantic Versioning](https://semver.org/lang/fr/spec/v2.0.0.html).
+
+## [Non publié]
+
+## [1.0.0] - 2026-12-23
+
+Première version publiée.
+
+### Ajouté
+
+- Formats : TIFF 8 et 16 bits (BigTIFF compris), JPEG, PNG, HEIC et HEIF, aperçu JPEG des NEF, RTI (PTM, HSH, Relight).
+- Affichage : un pixel du fichier par pixel d'écran à 100 %, profils ICC du fichier et de l'écran, valeurs lues dans le fichier.
+- Réglages d'affichage : exposition, contraste, négatif, gris, rotation, retournement, grille.
+- Comparaison : côte à côte, rideau vertical ou horizontal, bascule, différence amplifiée ; réglages liés ou propres à chaque image.
+- Analyse : pipette avec CIELAB (D50), règle, loupe, canaux, contraste local, couleurs décorrélées, histogramme, zones écrêtées.
+- RTI : lumière au disque ou au degré, rendus naturel, reflets et relief.
+- Copies : TIFF, avec ou sans réglages, en tuiles avec pyramide (au-delà de 3,9 Go, darktable ne les lit pas) ; vue dans le presse-papiers ; « Ouvrir avec… ».
+- Installation sans droits d'administration, recherche de mise à jour à la demande.
+
+[Non publié]: https://github.com/murypaul/depoli/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/murypaul/depoli/releases/tag/v1.0.0
