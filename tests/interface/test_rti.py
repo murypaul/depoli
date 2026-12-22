@@ -126,7 +126,7 @@ def test_trois_rendus(fenetre, ptm):
     boutons['relief'].click()
     assert 'fausses couleurs' in w.etat.mentions.text() and not w.flottants.lampe.force.isVisibleTo(w.flottants.lampe)
     touche(w, Qt.Key_Backspace)
-    assert w.vue.rendus == ['naturel', 'naturel'] and not w.vue.modifie
+    assert [a.rendu_rti for a in w.vue.aides] == ['naturel', 'naturel'] and not w.vue.modifie
 
 
 @pytest.mark.parametrize('genre', ['ptm', 'hsh', 'relight'])
@@ -154,10 +154,10 @@ def test_toutes_les_poses(fenetre, tmp_path, gestes):
     w = fenetre(f.bosse_en(tmp_path, 'ptm'))
     v = w.vue
     v.eclairer(.6, .2)
-    objet = v.lumieres[0]
+    objet = v.aides[0].lumiere
     for g in gestes:
         v.tourner(orientation.DROITE if g == 'R' else orientation.MIROIR_H)
-    assert v.lumieres[0] == objet    # attachée à l'objet : le rendu tourne avec lui
+    assert v.aides[0].lumiere == objet    # attachée à l'objet : le rendu tourne avec lui
     for x, y in ((0, .7), (.7, 0)):    # tirée vers le haut puis la droite de l'écran
         v.eclairer(x, y)
         assert v.direction() == pytest.approx((x, y))
@@ -239,17 +239,25 @@ def test_meme_image_et_lumiere_liee(fenetre, qtbot, ptm):
     attendre(qtbot, w)
     assert v.mode and v.images[0] is v.images[1]    # une seule fois en mémoire
     assert w.navigation.chargeur.octets() == v.images[0].octets
-    assert v.liee and w.flottants.lampe.liee.isVisibleTo(w.flottants.lampe) and v.lumieres[0] == v.lumieres[1]
+
+    def lumieres():
+        return [a.lumiere for a in v.aides]
+
+    assert v.lie and w.haut.b_lier.isVisibleTo(w) and w.haut.b_lier.isChecked() and lumieres() == [(.5, 0)] * 2
     v.eclairer(-.5, 0)
-    assert v.lumieres[0] == v.lumieres[1] == (-.5, 0)
-    w.flottants.lampe.liee.click()
+    assert lumieres() == [(-.5, 0)] * 2
+    w.haut.b_lier.click()
     v.eclairer(0, .6)    # le côté actif seulement
     w.flottants.lampe.boutons['relief'].click()
-    assert v.lumieres == [(-.5, 0), (0, .6)] and v.rendus == ['naturel', 'relief']
+    assert lumieres() == [(-.5, 0), (0, .6)] and [a.rendu_rti for a in v.aides] == ['naturel', 'relief']
     v.activer(0)
     assert w.flottants.lampe.disque.x == -.5 and w.flottants.lampe.boutons['naturel'].isChecked()
-    w.flottants.lampe.liee.click()
-    assert v.lumieres == [(-.5, 0), (-.5, 0)] and v.rendus == ['naturel', 'naturel']
+    w.haut.b_lier.click()    # lier ne change rien
+    assert lumieres() == [(-.5, 0), (0, .6)] and [a.rendu_rti for a in v.aides] == ['naturel', 'relief']
+    v.eclairer(.2, .1)    # le réglage suivant va aux deux ; le rendu, pas touché, reste propre à chacun
+    assert lumieres() == [(.2, .1)] * 2 and [a.rendu_rti for a in v.aides] == ['naturel', 'relief']
+    w.flottants.lampe.boutons['reflets'].click()
+    assert [a.rendu_rti for a in v.aides] == ['reflets'] * 2
 
 
 def test_rti_face_a_une_photo(fenetre, qtbot, ecrire, ptm):
@@ -292,7 +300,7 @@ def test_copie(fenetre, qtbot, tmp_path, ptm):
     w = fenetre(chemin)
     w.vue.eclairer(.5, .2)
     w.vue.tourner(orientation.DROITE)
-    lumiere = w.vue.lumieres[0]
+    lumiere = w.vue.aides[0].lumiere
     avant = empreinte(chemin)
     w.copies.ouvrir()
     d = w.copies.dialogue

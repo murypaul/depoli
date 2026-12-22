@@ -4,6 +4,7 @@ import pytest
 from conftest import attendre
 from PySide6.QtCore import Qt
 
+from depoli.interface.pictogrammes import TRACES
 from outils import touche
 
 
@@ -61,3 +62,8 @@ def test_garder_a_travers_un_fichier_illisible(fenetre, qtbot, ecrire, tmp_path)
         attendre(qtbot, w)
     assert w.navigation.courant.endswith('c.png') and w.vue.zoom() == 1 and w.vue.reglages.negatif
     assert w.vue.centre() == centre
+
+
+def test_e13_03_garder_est_une_punaise():
+    """Le cadenas ne sert qu'à lier."""
+    assert TRACES['garder'] not in TRACES['cadenas']

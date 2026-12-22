@@ -110,7 +110,7 @@ empreinte=$({ "$python" -c 'import os, sys; print(sys.version_info[:2], os.path.
               cat "$version_neuve/code/dependances.txt"; } | sha256sum | cut -c 1-16)
 env=
 for candidat in "$app/environnements/$empreinte".*; do
-    if "$candidat/bin/python" -c 'import PySide6.QtWidgets, numpy, tifffile, imagecodecs, PIL' 2>/dev/null; then
+    if "$candidat/bin/python" -c 'import PySide6.QtWidgets, numpy, tifffile, imagecodecs, PIL, pillow_heif' 2>/dev/null; then
         env=$candidat
     fi
 done
@@ -184,7 +184,7 @@ Exec=$executer %f
 Icon=depoli
 Terminal=false
 Categories=Graphics;Viewer;
-MimeType=image/tiff;image/jpeg;image/png;
+MimeType=image/tiff;image/jpeg;image/png;image/heic;image/heif;
 StartupWMClass=depoli
 FIN
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$lanceur" || true; fi

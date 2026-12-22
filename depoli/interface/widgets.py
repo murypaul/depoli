@@ -111,4 +111,7 @@ class Curseur(QSlider):
 
     def mouseDoubleClickEvent(self, e):
         self._tenu = False
-        self.setValue(0)
+        if self.value():
+            self.setValue(0)
+        else:    # déjà à zéro : le signaler, l'autre image d'une comparaison liée peut ne pas y être
+            self.valueChanged.emit(0)

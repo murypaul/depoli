@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 EXTENSIONS_RTI = ('.ptm', '.rti', '.hsh')
-EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.nef', *EXTENSIONS_RTI)
+EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.heic', '.heif', '.nef', *EXTENSIONS_RTI)
 INFO = 'info.json'    # un RTI Relight : le dossier entier, ouvert par ce fichier
 
 

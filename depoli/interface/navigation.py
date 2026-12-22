@@ -171,8 +171,8 @@ class Navigation(QObject):
 
         Image lue par zones : toujours, pour ses niveaux réduits exacts. Aperçu : rien, l'image complète suit."""
         a = self.vue.actif
-        cotes = (a, 1 - a) if self.vue.ecretage else (a,) if infos_ouvertes else ()
-        voulues = [self.vue.images[k] for k in cotes]
+        voulues = [self.vue.images[k] for k in (a, 1 - a)
+                   if self.vue.aides[k].ecretage or k == a and infos_ouvertes]
         voulues += [i for i in self.vue.images if isinstance(i, zones.ImageZones)]
         for i in voulues:
             if i is not None and not i.apercu and i.marques is None:

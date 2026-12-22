@@ -91,7 +91,7 @@ class Dialogue(QDialog):
         ligne.addWidget(self.changer)
         boite.addSpacing(6)
         boite.addLayout(ligne)
-        details = [textes.COPIE_FORMAT.format(image.bits)]
+        details = [textes.COPIE_FORMAT.format(image.bits_tableau)]
         if image.pages > 1:
             details.append(textes.COPIE_PAGE.format(image.pages))
         self.format = discret('   '.join(details))

@@ -1,9 +1,14 @@
 """La zone d'image : géométrie en pixels physiques, souris, dessin.
 
-Une ou deux images (`images`, côtés 0 et 1) partagent zoom, position, orientation et réglages. Chaque côté a
-son volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est calculée."""
+Une ou deux images (`images`, côtés 0 et 1) partagent zoom et position. Chaque côté a ses aides (`aides`) :
+orientation, tons, lumière, grille, zones écrêtées ; liées (`lie`), un réglage va aux deux. Chaque côté a son
+volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est calculée.
+
+La position commune est le décalage du centre affiché depuis le milieu de l'image, dans le sens de l'écran, en
+parts de sa largeur et de sa hauteur telles que les tourne `_pose_commune` : la pose que les deux côtés ont
+suivie ensemble. Tourner un seul côté ne la change donc pas."""
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -27,6 +32,29 @@ FACE = (0.0, 0.0)    # lumière de face
 REPOS = 120          # ms sans changement avant de refaire le calcul exact d'un RTI réduit
 
 
+@dataclass(frozen=True)
+class Aides:
+    """Ce qui règle l'affichage d'un côté."""
+    pose: tuple = DROIT
+    miroirs: tuple = (False, False)    # retournements demandés, à l'écran
+    reglages: rendu.Reglages = rendu.NEUTRE
+    lumiere: tuple = FACE              # RTI, repère de l'image : attachée à l'objet
+    rendu_rti: str = rti.NATUREL
+    force: float = rti.FORCE
+    ecretage: bool = False
+    grille: bool = False
+    colonnes: int = 6
+    rangees: int = 4
+
+    def sans_reglage(self):
+        """La grille et les zones écrêtées restent."""
+        return Aides(ecretage=self.ecretage, grille=self.grille, colonnes=self.colonnes, rangees=self.rangees)
+
+
+def _du_cote_actif(champ):
+    return property(lambda vue: getattr(vue.aides[vue.actif], champ))
+
+
 class Vue(QWidget):
     change = Signal()               # zoom, position ou image
     survol = Signal(object)         # dict du pixel sous le pointeur, ou None
@@ -34,6 +62,10 @@ class Vue(QWidget):
     actif_change = Signal()         # l'autre côté devient actif
     lecture_change = Signal()       # une zone attend son segment, ou ne l'attend plus
     lecteur = None                  # lit les segments des images montrées par zones
+    # ce que montrent les commandes
+    pose, miroirs, reglages = map(_du_cote_actif, ('pose', 'miroirs', 'reglages'))
+    ecretage, grille = map(_du_cote_actif, ('ecretage', 'grille'))
+    colonnes, rangees = map(_du_cote_actif, ('colonnes', 'rangees'))
 
     def __init__(self):
         super().__init__()
@@ -42,19 +74,15 @@ class Vue(QWidget):
         self.ecran = rendu.Ecran()
         self.fond = FOND_MOYEN
         self.ajuste = True
-        self._zoom, self._cx, self._cy = 1.0, 0.0, 0.0    # centre : repère tourné, en pixels
-        self._dims = None          # taille tournée de l'image à laquelle se rapporte le centre
-        self.pose, self.miroirs = DROIT, (False, False)
-        self.reglages = rendu.NEUTRE
-        self._eteindre()
+        self._zoom, self._fx, self._fy = 1.0, 0.0, 0.0    # position commune, voir l'en-tête du module
+        self._pose_commune = DROIT
+        self.aides, self.lie = [Aides(), Aides()], True
         self._exact = False        # vrai : le prochain dessin refait sans approximation
         self._repos = QTimer(self)
         self._repos.setSingleShot(True)
         self._repos.setInterval(REPOS)
         self._repos.timeout.connect(self.affiner)
         self._eclaire = False      # Ctrl + glisser en cours
-        self.ecretage = False
-        self.grille, self.colonnes, self.rangees = False, 6, 4
         self._etats = []
         self._frac = (0.0, 0.0)    # décalage du widget par rapport à la grille physique
         self._tampon = self._cle = None
@@ -86,10 +114,20 @@ class Vue(QWidget):
     def cotes(self):
         return (0, 1) if self.mode else (0,)
 
-    # RTI : lumière (repère de l'image, attachée à l'objet) et rendu de chaque côté
-    def _eteindre(self):
-        self.lumieres, self.rendus, self.force, self.liee = [FACE, FACE], [rti.NATUREL] * 2, [rti.FORCE] * 2, True
+    def vises(self, k=None):
+        """Côtés que change une commande adressée au côté `k` (l'actif)."""
+        return (0, 1) if self.lie else (self.actif if k is None else k,)
 
+    def _changer(self, k=None, **valeurs):
+        for c in self.vises(k):
+            self.aides[c] = replace(self.aides[c], **valeurs)
+
+    def lier(self, lie):
+        """Lier ne change rien à l'écran : le réglage suivant ira aux deux côtés."""
+        self.lie = lie
+        self.actualiser()
+
+    # RTI : lumière et rendu
     def cotes_rti(self):
         return [k for k in self.cotes() if isinstance(self.images[k], rti.Rti)]
 
@@ -99,51 +137,37 @@ class Vue(QWidget):
         cotes = self.cotes_rti()
         return (self.actif if self.actif in cotes else cotes[0]) if cotes else None
 
-    def _cibles(self, k):
-        k = self.cote_lumiere if k is None else k
-        return (0, 1) if self.liee or k is None else (k,)
-
     def direction(self, k=None):
         """La lumière telle qu'on la voit : (x vers la droite de l'écran, y vers le haut)."""
-        x, y = self.lumieres[self.cote_lumiere or 0 if k is None else k]
-        u, v = appliquer(self.pose, x, -y)
+        a = self.aides[self.cote_lumiere or 0 if k is None else k]
+        x, y = a.lumiere
+        u, v = appliquer(a.pose, x, -y)
         return u + 0.0, 0.0 - v
 
     def eclairer(self, x, y, k=None):
         """Place la lumière vue à l'écran en (x, y) ; ramenée au bord du disque si elle en sort."""
-        r = math.hypot(x, y)
-        if r > 1:
-            x, y = x / r, y / r
-        p, q, r, s = self.pose
-        u, v = p * x - r * y, q * x - s * y    # transposée : l'inverse de la pose
-        for c in self._cibles(k):
-            self.lumieres[c] = (u + 0.0, -v + 0.0)
+        n = math.hypot(x, y)
+        if n > 1:
+            x, y = x / n, y / n
+        for c in self.vises(self.cote_lumiere if k is None else k):
+            p, q, r, s = self.aides[c].pose
+            u, v = p * x - r * y, q * x - s * y    # transposée : l'inverse de la pose
+            self.aides[c] = replace(self.aides[c], lumiere=(u + 0.0, -v + 0.0))
         self.actualiser()
 
     def choisir_rendu(self, nom):
-        for c in self._cibles(None):
-            self.rendus[c] = nom
+        self._changer(self.cote_lumiere, rendu_rti=nom)
         self.actualiser()
 
     def doser(self, force):
-        for c in self._cibles(None):
-            self.force[c] = force
-        self.actualiser()
-
-    def lier(self, liee):
-        """Lier reporte sur les deux côtés la lumière et le rendu du côté réglé."""
-        k = self.cote_lumiere
-        self.liee = liee
-        if liee and k is not None:
-            for t in (self.lumieres, self.rendus, self.force):
-                t[1 - k] = t[k]
+        self._changer(self.cote_lumiere, force=force)
         self.actualiser()
 
     def montree(self, k, vite=False):
         """Ce que le rendu lit du côté `k` : l'image, ou le RTI sous sa lumière."""
-        image = self.images[k]
+        image, a = self.images[k], self.aides[k]
         if isinstance(image, rti.Rti):
-            return image.eclairer(self.lumieres[k], self.rendus[k], self.force[k], vite)
+            return image.eclairer(a.lumiere, a.rendu_rti, a.force, vite)
         return image
 
     def affiner(self):
@@ -177,9 +201,12 @@ class Vue(QWidget):
 
     def dims(self, k=None):
         """Taille de l'image telle qu'affichée, quarts de tour compris."""
-        image = self.images[self.ref if k is None else k]
-        w, h = image.largeur, image.hauteur
-        return (w, h) if self.pose[0] else (h, w)
+        k = self.ref if k is None else k
+        return self._tournee(k, self.aides[k].pose)
+
+    def _tournee(self, k, pose):
+        w, h = self.images[k].largeur, self.images[k].hauteur
+        return (w, h) if pose[0] else (h, w)
 
     def zoom_ajuste(self, k=None):
         k = self.ref if k is None else k
@@ -195,12 +222,12 @@ class Vue(QWidget):
 
     def centre(self, k=None):
         """Centre dans le repère tourné de l'image du côté `k` : même position relative des deux côtés."""
+        k = self.ref if k is None else k
         w, h = self.dims(k)
         if self.ajuste:
             return w / 2, h / 2
-        if (w, h) == self._dims:
-            return self._cx, self._cy
-        return self._cx * w / self._dims[0], self._cy * h / self._dims[1]
+        W, H = self._tournee(k, self._pose_commune)
+        return w / 2 + self._fx * W, h / 2 + self._fy * H
 
     def origine(self, k=None):
         """Pixel physique entier où tombe le coin haut gauche de l'image."""
@@ -215,7 +242,7 @@ class Vue(QWidget):
         image, i = self.images[k], 1 / self.zoom(k)
         ox, oy = self.origine(k)
         ox -= self.volet(k)[2]
-        p, q, r, s = self.pose
+        p, q, r, s = self.aides[k].pose
         tx = image.largeur if p + r < 0 else 0
         ty = image.hauteur if q + s < 0 else 0
         return [p * i, r * i, tx - (p * ox + r * oy) * i, q * i, s * i, ty - (q * ox + s * oy) * i]
@@ -245,7 +272,7 @@ class Vue(QWidget):
     def vers_vue(self, X, Y, k=None):
         """Point de l'image vers le repère tourné."""
         k = self.ref if k is None else k
-        u, v = appliquer(self.pose, X - self.images[k].largeur / 2, Y - self.images[k].hauteur / 2)
+        u, v = appliquer(self.aides[k].pose, X - self.images[k].largeur / 2, Y - self.images[k].hauteur / 2)
         w, h = self.dims(k)
         return u + w / 2, v + h / 2
 
@@ -260,44 +287,36 @@ class Vue(QWidget):
         return None
 
     # actions
-    def _referer(self, dims):
-        """Exprime le centre dans les pixels d'une image de taille `dims` : même fraction de l'image."""
-        if self._dims and dims != self._dims and not self.ajuste:
-            self._cx *= dims[0] / self._dims[0]
-            self._cy *= dims[1] / self._dims[1]
-        self._dims = dims
-
     def montrer(self, image, k=None):
         """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         k = self.actif if k is None else k
         self.images[k], self.messages[k] = image, ''
         if isinstance(image, zones.ImageZones):
             image.lecteur = self.lecteur
-        self._referer(self.dims(self.ref))
         self.actualiser()
 
     def vider(self, message='', k=None):
         k = self.actif if k is None else k
         self.images[k], self.messages[k] = None, message
-        if self.ref is not None:
-            self._referer(self.dims(self.ref))
         self.actualiser()
 
     def comparer(self, mode=COTE):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
         self.images[1], self.messages[1] = None, ''
-        self.lumieres[1], self.rendus[1], self.force[1] = self.lumieres[0], self.rendus[0], self.force[0]
+        self.aides[1], self.lie = self.aides[0], True
         self.actualiser()
 
     def seul(self):
-        """Ferme la comparaison : l'image du côté actif reste."""
+        """Ferme la comparaison : l'image du côté actif reste, avec ses réglages, là où elle est."""
         k = self.actif
+        if not self.ajuste and self.images[k] is not None:
+            (cx, cy), (w, h) = self.centre(k), self.dims(k)
+            self._fx, self._fy = cx / w - .5, cy / h - .5
+        self._pose_commune = self.aides[k].pose
+        self.aides, self.lie = [self.aides[k]] * 2, True
         self.images, self.messages = [self.images[k], None], [self.messages[k], '']
-        self.lumieres[0], self.rendus[0], self.force[0] = self.lumieres[k], self.rendus[k], self.force[k]
         self.mode, self.actif = '', 0
-        if self.ref is not None:
-            self._referer(self.dims(0))
         self.actualiser()
 
     def disposer(self, mode):
@@ -312,16 +331,13 @@ class Vue(QWidget):
         if not self.mode or k == self.actif:
             return
         self.actif = k
-        if self.images[k] is not None:
-            self._referer(self.dims(k))
         self.actif_change.emit()
         self.actualiser()
 
     def reinitialiser(self):
         """Image entière, sans rotation ni réglage."""
-        self.ajuste, self._dims = True, None
-        self.pose, self.miroirs, self.reglages = DROIT, (False, False), rendu.NEUTRE
-        self._eteindre()
+        self.ajuste, self._pose_commune = True, DROIT
+        self.aides = [a.sans_reglage() for a in self.aides]
 
     def tout(self):
         self.ajuste = True
@@ -329,15 +345,12 @@ class Vue(QWidget):
 
     def _placer(self, zoom, cx, cy, k=None):
         """(cx, cy) : centre dans les pixels du côté `k`."""
-        ref = self.dims(self.ref)
-        w, h = ref if k is None else self.dims(k)
-        cx = min(max(cx, 0.0), float(w))
-        cy = min(max(cy, 0.0), float(h))
-        if (w, h) != ref:
-            cx, cy = cx * ref[0] / w, cy * ref[1] / h
+        k = self.ref if k is None else k
+        (w, h), (W, H) = self.dims(k), self._tournee(k, self._pose_commune)
         self.ajuste = False
         self._zoom = 1.0 if abs(zoom - 1) < 1e-9 else zoom
-        self._cx, self._cy, self._dims = cx, cy, ref
+        self._fx = (min(max(cx, 0.0), float(w)) - w / 2) / W
+        self._fy = (min(max(cy, 0.0), float(h)) - h / 2) / H
         self.actualiser()
 
     def un_pour_un(self, pos=None):
@@ -385,53 +398,66 @@ class Vue(QWidget):
         self._placer(z, cx - dx / z, cy - dy / z)
 
     # aides d'analyse, à l'écran seulement
+    def _modifie_en(self, k):
+        a = self.aides[k]
+        return (a.pose != DROIT or a.reglages != rendu.NEUTRE
+                or isinstance(self.images[k], rti.Rti) and (a.lumiere != FACE or a.rendu_rti != rti.NATUREL))
+
     @property
     def modifie(self):
-        return self.pose != DROIT or self.reglages != rendu.NEUTRE or any(
-            self.lumieres[k] != FACE or self.rendus[k] != rti.NATUREL for k in self.cotes_rti())
+        return any(map(self._modifie_en, self.cotes()))
 
-    def _tourner(self, t):
-        """Applique t à l'écran ; le point au centre de la fenêtre y reste."""
-        self.pose = composer(t, self.pose)
-        if self._dims:
-            w, h = self._dims
-            u, v = appliquer(t, self._cx - w / 2, self._cy - h / 2)
-            if not t[0]:
-                w, h = h, w
-            self._dims = w, h
-            self._cx, self._cy = u + w / 2, v + h / 2
+    @property
+    def retablissable(self):
+        return any(self._modifie_en(k) for k in self.cotes() if k in self.vises())
 
     def tourner(self, t):
         """t : DROITE, GAUCHE, MIROIR_H ou MIROIR_V, par rapport à l'écran."""
-        h, v = self.miroirs
-        if t == MIROIR_H:
-            self.miroirs = not h, v
-        elif t == MIROIR_V:
-            self.miroirs = h, not v
-        else:    # après un quart de tour, le retournement horizontal est devenu vertical
-            self.miroirs = v, h
-        self._tourner(t)
+        for c in self.vises():
+            a = self.aides[c]
+            h, v = a.miroirs
+            if t == MIROIR_H:
+                miroirs = not h, v
+            elif t == MIROIR_V:
+                miroirs = h, not v
+            else:    # après un quart de tour, le retournement horizontal est devenu vertical
+                miroirs = v, h
+            self.aides[c] = replace(a, pose=composer(t, a.pose), miroirs=miroirs)
+        if self.lie:    # les deux côtés tournent : le point au centre de la fenêtre y reste
+            self._tourner_position(t)
         self.actualiser()
 
+    def _tourner_position(self, t):
+        self._fx, self._fy = appliquer(t, self._fx, self._fy)
+        self._pose_commune = composer(t, self._pose_commune)
+
     def regler(self, **valeurs):
-        self.reglages = replace(self.reglages, **valeurs)
+        for c in self.vises():
+            self.aides[c] = replace(self.aides[c], reglages=replace(self.aides[c].reglages, **valeurs))
         self.actualiser()
 
     def retablir(self):
-        self._tourner(transposee(self.pose))
-        self.miroirs, self.reglages = (False, False), rendu.NEUTRE
-        self._eteindre()
+        for c in self.vises():
+            self.aides[c] = self.aides[c].sans_reglage()
+        if self.lie:
+            self._tourner_position(transposee(self._pose_commune))
         self.actualiser()
 
     def ecreter(self, actif):
-        self.ecretage = actif
+        self._changer(ecretage=actif)
         self.actualiser()
 
+    @property
+    def ecretees(self):
+        """Vrai si un côté montre ses zones écrêtées."""
+        return any(self.aides[k].ecretage for k in self.cotes())
+
     def quadriller(self, active=None, colonnes=None, rangees=None):
-        if active is not None:
-            self.grille = active
-        self.colonnes = min(max(colonnes or self.colonnes, 1), GRILLE_MAXI)
-        self.rangees = min(max(rangees or self.rangees, 1), GRILLE_MAXI)
+        valeurs = {} if active is None else {'grille': active}
+        for nom, n in (('colonnes', colonnes), ('rangees', rangees)):
+            if n:
+                valeurs[nom] = min(max(n, 1), GRILLE_MAXI)
+        self._changer(**valeurs)
         self.update()
         self.change.emit()
 
@@ -483,9 +509,9 @@ class Vue(QWidget):
             self._cle, self._tampon = cle, []
             approche = False
             for k in self.cotes():
-                image, (_, _, s0, s1) = self.montree(k, vite=not self._exact), self.volet(k)
+                image, (_, _, s0, s1), a = self.montree(k, vite=not self._exact), self.volet(k), self.aides[k]
                 self._tampon.append(None if image is None else rendu.rendre(
-                    image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, self.reglages, self.ecretage))
+                    image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, a.reglages, a.ecretage))
                 approche |= getattr(image, 'approche', False)
             if approche:
                 self._repos.start()
@@ -523,21 +549,20 @@ class Vue(QWidget):
         if self.mode == COTE:
             x = (self.coupe() - 1 - self._frac[0]) / d
             p.fillRect(QRectF(x, 0, 2 / d, self.height()), QColor(TRAIT))
-        if self.grille:
-            for k in self.cotes():
-                if self.images[k] is not None:
-                    _, _, s0, s1 = self.volet(k)
-                    zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
-                    dessin.grille(p, *self.lignes_grille(k), zone, d, self._frac)
+        for k in self.cotes():
+            if self.aides[k].grille and self.images[k] is not None:
+                _, _, s0, s1 = self.volet(k)
+                zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
+                dessin.grille(p, *self.lignes_grille(k), zone, d, self._frac)
 
     def lignes_grille(self, k=None):
         """Abscisses et ordonnées des traits, en pixels physiques du tampon ; bords compris."""
         k = self.ref if k is None else k
-        (ox, oy), z, (w, h) = self.origine(k), self.zoom(k), self.dims(k)
+        (ox, oy), z, (w, h), a = self.origine(k), self.zoom(k), self.dims(k), self.aides[k]
         def places(o, taille, n):
             return [min(math.floor(o + z * taille * i / n), math.floor(o + z * taille + .5) - 1)
                     for i in range(n + 1)]
-        return places(ox, w, self.colonnes), places(oy, h, self.rangees)
+        return places(ox, w, a.colonnes), places(oy, h, a.rangees)
 
     # souris
     def mousePressEvent(self, e):

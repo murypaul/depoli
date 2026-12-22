@@ -120,6 +120,45 @@ def lire_profil(octets):
         raise ProfilIllisible(str(e)) from e
 
 
+def _s15_octets(valeurs):
+    return b''.join(struct.pack('>i', round(v * 65536)) for v in valeurs)
+
+
+def _icc(nom, matrice):
+    """Profil ICC à matrice et courbe sRGB : pour écrire dans une copie un profil que le fichier ne porte
+    qu'en nclx."""
+    texte = nom.encode('utf-16-be')
+    fonction, parametres = _SRGB_COURBE.valeurs
+    courbe = b'para' + bytes(4) + struct.pack('>HH', fonction, 0) + _s15_octets(parametres)
+    balises = {b'desc': b'mluc' + bytes(4) + struct.pack('>II2s2sII', 1, 12, b'fr', b'FR', len(texte), 28) + texte,
+               b'wtpt': b'XYZ ' + bytes(4) + _s15_octets(D50)}
+    for i, lettre in enumerate(b'rgb'):
+        balises[bytes([lettre]) + b'XYZ'] = b'XYZ ' + bytes(4) + _s15_octets(matrice[:, i])
+        balises[bytes([lettre]) + b'TRC'] = courbe
+    debut = 132 + 12 * len(balises)
+    index, corps = b'', b''
+    for signature, bloc in balises.items():
+        index += signature + struct.pack('>II', debut + len(corps), len(bloc))
+        corps += bloc + bytes(-len(bloc) % 4)
+    tete = bytearray(128)
+    tete[0:4], tete[8:12] = struct.pack('>I', debut + len(corps)), struct.pack('>I', 0x04300000)
+    tete[12:24], tete[36:40], tete[68:80] = b'mntrRGB XYZ ', b'acsp', _s15_octets(D50)
+    return bytes(tete) + struct.pack('>I', len(balises)) + index + corps
+
+
+_P3 = np.array([[0.515121, 0.291977, 0.157104], [0.241196, 0.692245, 0.066559], [-0.001053, 0.041885, 0.784073]])
+# (primaires, transfert) d'un profil nclx (ITU-T H.273) que l'on sait calculer
+_NCLX = {(1, 13): Profil('sRGB', 'RGB ', SRGB.matrice, SRGB.courbes, _icc('sRGB', SRGB.matrice)),
+         (12, 13): Profil('Display P3', 'RGB ', _P3, SRGB.courbes, _icc('Display P3', _P3))}
+NON_GERE = b'\0'    # profil décrit mais non calculable : lire_profil le refuse, l'image est « approchée »
+
+
+def profil_nclx(nclx):
+    """Profil décrit par ses numéros : un Profil connu, NON_GERE, ou None quand rien n'est déclaré."""
+    cle = nclx['color_primaries'], nclx['transfer_characteristics']
+    return None if cle == (2, 2) else _NCLX.get(cle, NON_GERE)
+
+
 def table_fichier(courbes, bits, inverse=False):
     """(3, 2^bits) : code du fichier vers lumière linéaire."""
     x = np.linspace(0, 1, 1 << bits)

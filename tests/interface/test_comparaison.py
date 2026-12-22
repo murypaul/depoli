@@ -5,15 +5,15 @@ import time
 import fabrique
 import numpy as np
 import pytest
-from conftest import attendre
+from conftest import attendre, pret
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QContextMenuEvent, QDragEnterEvent, QDropEvent, QIcon
 from PySide6.QtWidgets import QApplication
 
 from depoli import rendu, textes
 from depoli.interface import menus
 from depoli.interface.vue import COTE, RIDEAU
-from depoli.orientation import DROITE
+from depoli.orientation import DROIT, DROITE, composer
 from outils import coords, glisser, molette, pixels, souris, touche
 
 
@@ -392,3 +392,218 @@ def test_menu_le_nom_ne_recouvre_pas_le_libelle(fenetre, ecrire):
     for a in menu.actions():
         if a.data():
             assert menu.actionGeometry(a).width() >= mesure.horizontalAdvance(a.text() + a.data()) + 30
+
+
+# E13.2 : cadenas « Lier les réglages »
+
+
+def _rendu_direct(v, k):
+    """La vue du côté k, recalculée d'après ses seules aides."""
+    a, (_, _, s0, s1) = v.aides[k], v.volet(k)
+    return rendu.rendre(v.images[k], v.ecran, v.affine(k), s1 - s0, v.taille()[1] + 1, v.fond, a.reglages, a.ecretage)
+
+
+@pytest.fixture
+def liees(fenetre, qtbot, ecrire):
+    """Deux images de même taille, non carrées, en comparaison."""
+    w = fenetre(ecrire('l/a.png', fabrique.coordonnees(900, 1200)), taille=(1401, 700))
+    w.comparer(str(ecrire('l/b.png', fabrique.coordonnees(900, 1200))))
+    attendre(qtbot, w)
+    return w
+
+
+def test_e13_02_cadenas_visible_et_ferme_en_comparaison(fenetre, qtbot, serie):
+    w = fenetre(serie / '1.png')
+    b = w.haut.b_lier
+    assert not b.isVisible() and b.text() == 'Lier les réglages'
+    touche(w, Qt.Key_L)    # sans comparaison : rien
+    assert w.vue.lie
+    w.comparer(str(serie / '2.png'))
+    attendre(qtbot, w)
+    assert b.isVisible() and b.isChecked() and w.vue.lie
+    ferme = b.icon().pixmap(19, 19, QIcon.Normal, QIcon.On).toImage()
+    assert ferme != b.icon().pixmap(19, 19, QIcon.Normal, QIcon.Off).toImage()
+    b.click()
+    assert not w.vue.lie and not b.isChecked()
+    touche(w, Qt.Key_L)
+    assert w.vue.lie and b.isChecked()
+    touche(w, Qt.Key_L)
+    touche(w, Qt.Key_C)    # fermer, puis comparer de nouveau : cadenas fermé
+    w.comparer(str(serie / '3.png'))
+    attendre(qtbot, w)
+    assert w.vue.lie and b.isChecked()
+    assert ('Comparaison : lier les réglages', 'L') in textes.TOUCHES
+
+
+def test_e13_02_ferme_tout_va_aux_deux(liees):
+    w, v = liees, liees.vue
+    for cle in (Qt.Key_R, Qt.Key_H, Qt.Key_N, Qt.Key_M, Qt.Key_G):
+        touche(w, cle)
+    w.bas.exposition.setValue(8)
+    w.bas.contraste.setValue(25)
+    w.compter('colonnes', 1)
+    w.ecreter()
+    assert v.aides[0] == v.aides[1]
+    a = v.aides[0]
+    assert (a.pose != DROIT and a.reglages == rendu.Reglages(.8, 25, True, True) and a.grille and a.ecretage
+            and a.colonnes == 7)
+
+
+def test_e13_02_ouvert_le_cote_actif_seul(liees, qtbot):
+    w, v = liees, liees.vue
+    w.haut.b_lier.click()
+    for cle in (Qt.Key_V, Qt.Key_N, Qt.Key_G):
+        touche(w, cle)
+    w.bas.exposition.setValue(8)
+    w.ecreter()
+    neutre = v.aides[0]
+    assert (neutre.pose, neutre.reglages, neutre.grille, neutre.ecretage) == (DROIT, rendu.NEUTRE, False, False)
+    assert v.aides[1].reglages == rendu.Reglages(.8, 0, True, False) and v.aides[1].grille
+    pret(qtbot, w)
+    qtbot.waitUntil(lambda: v.images[1].marques is not None)
+    v.actualiser()
+    for k in (0, 1):
+        assert np.array_equal(v.composer()[k], _rendu_direct(v, k))
+    # les commandes montrent les valeurs du côté actif
+    etat = lambda: (w.bas.exposition.value(), w.bas.b_negatif.isChecked(), w.bas.b_miroir_v.isChecked(),   # noqa: E731
+                    w.bas.b_grille.isChecked(), w.flottants.pas.isVisibleTo(v), w.infos.ecretees.isChecked())
+    assert etat() == (8, True, True, True, True, True)
+    v.activer(0)
+    assert etat() == (0, False, False, False, False, False)
+    v.activer(1)
+    assert etat() == (8, True, True, True, True, True)
+
+
+def test_e13_02_refermer_ne_change_rien_puis_le_reglage_va_aux_deux(liees):
+    w, v = liees, liees.vue
+    w.haut.b_lier.click()
+    touche(w, Qt.Key_R)
+    w.bas.exposition.setValue(8)
+    touche(w, Qt.Key_N)
+    avant, images = list(v.aides), [t.copy() for t in v.composer()]
+    w.haut.b_lier.click()
+    assert v.aides == avant and all(np.array_equal(a, b) for a, b in zip(v.composer(), images, strict=True))
+    touche(w, Qt.Key_R)    # un quart de tour de plus de chaque côté
+    assert [a.pose for a in v.aides] == [DROITE, composer(DROITE, DROITE)]
+    w.bas.exposition.setValue(-5)    # une valeur : la même ; les autres restent propres à chacun
+    assert [a.reglages.exposition for a in v.aides] == [-.5, -.5]
+    assert [a.reglages.negatif for a in v.aides] == [False, True]
+    touche(w, Qt.Key_N)    # bascule : d'après le côté actif, la même des deux côtés
+    assert [a.reglages.negatif for a in v.aides] == [False, False]
+    # curseur déjà à zéro du côté actif : le double-clic remet aussi l'autre
+    w.haut.b_lier.click()
+    v.activer(0)
+    w.bas.exposition.setValue(0)
+    w.haut.b_lier.click()
+    souris(w.bas.exposition, QEvent.MouseButtonDblClick, QPoint(50, 10))
+    assert [a.reglages.exposition for a in v.aides] == [0, 0]
+
+
+@pytest.mark.parametrize('mode', [COTE, RIDEAU])
+def test_e13_02_position_commune_et_un_pour_un_apres_rotation_d_un_seul(liees, mode):
+    w, v = liees, liees.vue
+    w.disposer(mode)
+    w.haut.b_lier.click()
+    v.un_pour_un()
+    centres = [v.centre(0), v.centre(1)]
+    touche(w, Qt.Key_R)    # le côté droit seul : l'autre ne bouge pas, l'écran garde sa position
+    assert v.centre(0) == centres[0] and v.zoom(0) == v.zoom(1) == 1
+    w.flottants.rideau.hide()
+    for e in (w.flottants.puce, *w.flottants.etiquettes, w.flottants.lampe):
+        e.hide()
+
+    def decalages():
+        return [np.subtract(v.centre(k), np.divide(v.dims(k), 2)) for k in (0, 1)]
+
+    for geste in ((0, 0), (37, -22), (-80, 51)):
+        v.deplacer(*geste)    # dans le sens de l'écran, du même nombre de pixels
+        a, b = decalages()
+        assert a == pytest.approx(b)
+        image = pixels(v.grab())
+        for k in (0, 1):    # 1:1 exact : chaque pixel d'écran est un pixel du fichier
+            gauche = (300, 800)[k] if mode == RIDEAU else v.volet(k)[2] + 250
+            bloc = image[200:400, gauche:gauche + 250]
+            i, j = coords(bloc)
+            if k == 0:
+                assert (np.diff(i, axis=1) == 1).all() and (np.diff(j, axis=0) == 1).all()
+            else:    # tourné d'un quart à droite : x du fichier monte, y descend vers la droite
+                assert (np.diff(j, axis=1) == -1).all() and (np.diff(i, axis=0) == 1).all()
+    centres = decalages()
+    v.activer(0)
+    v.activer(1)
+    assert [list(c) for c in decalages()] == [pytest.approx(list(c)) for c in centres]
+    # clic au 1:1 sur le côté tourné : le point visé vient au centre, l'autre côté suit à l'écran
+    x, L = v.volet(1)[:2]
+    pos = QPointF(x + L * .5 + 40, v.taille()[1] * .5 + 30) if mode == COTE else QPointF(v.coupe() + 40, 380)
+    vise = v.pixel_sous(pos)
+    v.un_pour_un(pos)
+    au_centre = v.pixel_sous(QPointF(x + L // 2 + (1 if mode == RIDEAU else 0), v.taille()[1] // 2))
+    if mode == COTE:
+        assert max(abs(au_centre[0] - vise[0]), abs(au_centre[1] - vise[1])) <= 1
+    a, b = decalages()
+    assert a == pytest.approx(b)
+
+
+def test_e13_02_retablir_et_bandeau(liees):
+    w, v = liees, liees.vue
+    w.haut.b_lier.click()
+    touche(w, Qt.Key_N)    # côté droit
+    v.activer(0)
+    # le bandeau dit que l'affichage est modifié ; rien à rétablir du côté actif
+    assert w.flottants.puce.isVisibleTo(v) and not w.flottants.b_retablir.isEnabled()
+    touche(w, Qt.Key_H)
+    assert w.flottants.b_retablir.isEnabled()
+    touche(w, Qt.Key_Backspace)    # ouvert : le côté actif
+    assert v.aides[0].pose == DROIT and v.aides[1].reglages.negatif and w.flottants.puce.isVisibleTo(v)
+    touche(w, Qt.Key_H)
+    w.haut.b_lier.click()
+    w.flottants.b_retablir.click()    # fermé : les deux
+    assert [(a.pose, a.reglages) for a in v.aides] == [(DROIT, rendu.NEUTRE)] * 2
+    assert not v.modifie and not w.flottants.puce.isVisibleTo(v)
+
+
+@pytest.mark.parametrize('garde', [0, 1])
+def test_e13_02_fermer_la_comparaison_garde_les_reglages_de_l_image(liees, garde):
+    w, v = liees, liees.vue
+    w.haut.b_lier.click()
+    for k, cle in ((0, Qt.Key_N), (1, Qt.Key_R)):
+        v.activer(k)
+        touche(w, cle)
+    v.un_pour_un()
+    v.deplacer(100, 60)
+    v.activer(garde)
+    aides = v.aides[garde]
+    decalage = np.subtract(v.centre(garde), np.divide(v.dims(garde), 2))
+    w.fermer_comparaison()
+    assert not v.mode and v.aides[0] == aides and v.lie
+    assert np.subtract(v.centre(), np.divide(v.dims(), 2)) == pytest.approx(decalage)
+
+
+def test_e13_02_meme_image_positif_et_negatif(fenetre, qtbot, ecrire):
+    a = ecrire('m/a.png', fabrique.hasard(300, 400))
+    w = fenetre(a, taille=(901, 600))
+    w.comparer(str(a))
+    attendre(qtbot, w)
+    v = w.vue
+    assert v.images[0] is v.images[1]
+    w.haut.b_lier.click()
+    touche(w, Qt.Key_N)
+    for mode in (COTE, RIDEAU):
+        w.disposer(mode)
+        v.un_pour_un()
+        gauche, droite = v.composer()
+        assert np.array_equal(gauche, _rendu_direct(v, 0)) and np.array_equal(droite, _rendu_direct(v, 1))
+        assert not v.aides[0].reglages.negatif and v.aides[1].reglages.negatif
+
+
+def test_e13_02_copie_les_reglages_du_cote_actif(liees):
+    w, v = liees, liees.vue
+    w.haut.b_lier.click()
+    touche(w, Qt.Key_R)
+    touche(w, Qt.Key_N)
+    for k, attendu in ((0, (DROIT, rendu.NEUTRE)), (1, (DROITE, rendu.Reglages(negatif=True)))):
+        v.activer(k)
+        w.copies.ouvrir()
+        d = w.copies.dialogue
+        assert (d.pose, d.reglages) == attendu and d.image is v.images[k]
+        d.reject()

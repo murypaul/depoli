@@ -1,4 +1,4 @@
-"""En-têtes et décodage des TIFF, PNG et JPEG.
+"""En-têtes et décodage des TIFF, PNG, JPEG et HEIF.
 
 Un décodage rend (tableau (h, w, c), orientation, profil, pages, alpha, inverse, (format, compression, résolution)),
 dans le repère du fichier."""
@@ -188,8 +188,74 @@ def jpeg(flux, annule):
     return a, orientation, profil, 1, 0, False, ('JPEG', 'JPEG', resolution)
 
 
+def pillow_heif():
+    """La bibliothèque, chargée à la première image HEIF : ni vignettes, ni profondeur, ni gain."""
+    import pillow_heif
+
+    options = pillow_heif.options
+    options.THUMBNAILS = options.DEPTH_IMAGES = options.AUX_IMAGES = False
+    options.DECODE_THREADS = noyau.FILS
+    return pillow_heif
+
+
+def _complet(donnees):
+    """Vrai si aucune boîte du fichier n'en dépasse la fin. libheif ne le dit pas toujours : d'une grille
+    incomplète, il rend des tuiles vertes sans erreur."""
+    debut = 0
+    while debut + 8 <= len(donnees):
+        taille = struct.unpack_from('>I', donnees, debut)[0]
+        if taille == 1 and debut + 16 <= len(donnees):
+            taille = struct.unpack_from('>Q', donnees, debut + 8)[0]
+        if taille == 0:    # jusqu'à la fin
+            return True
+        if taille < 8:
+            return False
+        debut += taille
+    return debut == len(donnees)
+
+
+def _heif(donnees, annule):
+    """Image principale. La bibliothèque applique irot, imir et le recadrage du fichier : l'orientation de l'EXIF,
+    qui les redit, n'est pas appliquée. 10 et 12 bits : étendus sur 16 bits, le maximum restant le maximum."""
+    if not _complet(donnees):
+        raise Illisible(textes.DEFECTUEUX.format(textes.TRONQUE))
+    try:
+        fichier_ = pillow_heif().open_heif(bytes(donnees), convert_hdr_to_8bit=False)
+        image = fichier_[fichier_.primary_index]
+        profondeur = image.info['bit_depth']
+        canaux = len(image.mode.split(';')[0]) if image.mode.startswith(('RGB', 'LA')) else 1
+        largeur, hauteur = image.size
+        octets = 2 if profondeur > 8 else 1
+        # le décodeur garde son propre tampon le temps de la copie
+        memoire.exiger(memoire.besoin(largeur, hauteur, canaux, octets) + largeur * hauteur * canaux * octets, annule)
+        verifier(annule)
+        a = np.array(image)
+        exif = Image.Exif()
+        exif.load(image.info.get('exif'))
+    except SyntaxError as e:
+        raise Illisible(textes.FORMAT) from e
+    except (ValueError, RuntimeError, EOFError, OSError, IndexError) as e:
+        raise Illisible(textes.DEFECTUEUX.format(textes.DONNEES)) from e
+    verifier(annule)
+    if a.ndim == 2:
+        a = a[:, :, None]
+    if a.dtype == np.uint16:
+        a |= a >> profondeur
+    profil = image.info.get('icc_profile')
+    nclx = image.info.get('nclx_profile')
+    if not profil and nclx:
+        profil = couleur.profil_nclx(nclx)
+        if a.shape[2] <= 2 and isinstance(profil, couleur.Profil):
+            profil = couleur.SRGB    # gris : pas de profil RVB à reporter
+    alpha = (1 if image.premultiplied_alpha else 2) if image.has_alpha else 0
+    resolution = _unites(exif.get(282), exif.get(283), exif.get(296, 2))
+    return a, 1, profil, len(fichier_), alpha, False, ('HEIF', 'HEVC', resolution, profondeur)
+
+
 def decoder(donnees, annule):
     tete = bytes(donnees[:8])
+    if tete[4:] == b'ftyp':
+        return _heif(donnees, annule)
     flux = Flux(donnees)
     flux.annule = annule
     if tete[:4] in SIGNATURES_TIFF:

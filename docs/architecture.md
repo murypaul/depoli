@@ -30,7 +30,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `lecture/` | Rôle |
 |---|---|
 | `fichier.py` | `charger()` : point d'entrée, aperçu des fichiers longs à lire |
-| `formats.py` | TIFF, PNG, JPEG : en-tête, contrôles, décodage |
+| `formats.py` | TIFF, PNG, JPEG, HEIF : en-tête, contrôles, décodage |
 | `nef.py` | aperçu JPEG intégré d'un NEF |
 | `segments.py` | TIFF bande par bande ou tuile par tuile |
 | `zones.py` | TIFF lu par zones : `ImageZones`, fil `Lecteur`, niveaux exacts |
@@ -67,7 +67,9 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 
 **RTI.** Les coefficients (n, h, w) sur 8 bits se ramènent à trois accumulateurs, puis RVB direct, matrice YCC ou produit par la couleur fixe. `depoli_eclairer` produit les codes sRGB d'une zone, qui suivent ensuite la chaîne ordinaire. Au-delà de 50 % de zoom, le calcul part du niveau 0 ; en deçà, des coefficients réduits pendant un mouvement, puis de l'image entière à l'arrêt.
 
-**Comparaison.** Une seule `Vue`, deux images, un côté actif ; zoom, centre et réglages sont communs. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
+**HEIF.** pillow-heif, image principale seule. La bibliothèque applique irot, imir et le recadrage ; l'orientation de l'EXIF n'est pas appliquée. 10 et 12 bits : valeurs étendues sur 16 bits (le maximum reste le maximum), lues et affichées dans la profondeur du fichier (`Charge.bits`), copiées sur 16 bits (`Charge.bits_tableau`). Profil : ICC, sinon nclx sRGB ou Display P3 ; un autre nclx donne « Couleur approchée ». Un fichier dont une boîte dépasse la fin est refusé avant décodage : libheif peut rendre des tuiles vertes sans erreur. Une donnée abîmée à l'intérieur d'un fichier complet n'est pas détectée. L'annulation ne coupe pas le décodage en cours.
+
+**Comparaison.** Une seule `Vue`, deux images, un côté actif ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 
 **Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py` et `lecture/memoire.py`.
 
@@ -121,7 +123,7 @@ Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 terme
 - Naturel : le modèle du fichier, sRGB supposé.
 - Relief : normales en fausses couleurs (x rouge, y vert, z bleu ; plat : 128, 128, 255). Normale : solution de trois luminances du modèle sous des lumières à 45° de hauteur, azimuts 90°, 210° et 330°.
 - Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.
-- « Même image » : le même RTI sous deux lumières, avec « Lumière liée » décochée.
+- « Même image » : le même RTI sous deux lumières, cadenas « Lier les réglages » ouvert.
 - Ni histogramme ni zones écrêtées. Valeur sous le pointeur : « Calculé ». Copie : TIFF 8 bits du rendu en cours.
 - Pendant un mouvement, en réduction, le rendu part de coefficients réduits ; le calcul exact revient 120 ms après l'arrêt.
 
@@ -132,6 +134,7 @@ Copie TIFF (deflate, prédicteur) du côté actif : même profondeur, mêmes can
 - Rotation et retournement : pixels de l'original, réarrangés.
 - Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste) ; 16 bits si la source est en 16 bits, 8 bits sinon. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition ; Adobe RGB 8 bits, où un canal sombre peut s'écarter de 10 niveaux ; fichiers 8 bits linéaires. Profil à tables ou illisible : tons non proposés.
 - Métadonnées reprises : EXIF et GPS, XMP, IPTC, date, auteur, droits, description, appareil, logiciel, champs de Windows. Non reprises : note du fabricant, interopérabilité, dimensions EXIF, vignettes, ressources Photoshop hors IPTC, balises GeoTIFF, GDAL et privées, descriptions de tifffile, ImageJ ou OME, autres pages, commentaire JPEG, XMP étendu.
+- HEIF : EXIF et XMP repris ; un profil décrit en nclx est écrit en ICC.
 - Pas de copie : NEF, canaux supplémentaires autres qu'un alpha.
 
 Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Seul un arrêt brutal peut en laisser un.

@@ -1,4 +1,4 @@
-"""Structures TIFF, et métadonnées d'un TIFF, JPEG ou PNG à reprendre dans une copie. Lecture seule.
+"""Structures TIFF, et métadonnées d'un TIFF, JPEG, PNG ou HEIF à reprendre dans une copie. Lecture seule.
 
 Les entrées sont rendues telles quelles, {balise: (type TIFF, nombre, octets petit-boutistes)}."""
 import io
@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from depoli import textes
+from depoli.lecture import formats
 
 # répertoire principal : description, appareil, logiciel, date, auteur, droits, XMP, IPTC, champs de Windows
 REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 33432, 33723,
@@ -167,6 +168,16 @@ def _jpeg(chemin):
     return sortie
 
 
+def _heif(chemin):
+    """Image principale, sans la décoder."""
+    fichier_ = formats.pillow_heif().open_heif(chemin, convert_hdr_to_8bit=False)
+    info = fichier_[fichier_.primary_index].info
+    sortie = _bloc_exif(info.get('exif'))
+    _ajouter(sortie, 700, info.get('xmp'))
+    sortie.icc = info.get('icc_profile')
+    return sortie
+
+
 def _png(f):
     """Blocs du PNG, sans décoder l'image."""
     f.seek(8)
@@ -217,6 +228,8 @@ def lire(chemin):
                 return _png(f)
             if tete[:3] == b'\xff\xd8\xff':
                 return _jpeg(chemin)
-        except (struct.error, SyntaxError, ValueError) as e:
+            if tete[4:] == b'ftyp':
+                return _heif(chemin)
+        except (struct.error, SyntaxError, ValueError, RuntimeError, EOFError) as e:
             raise Illisibles(textes.FORMAT) from e
     return Balises()

@@ -195,7 +195,7 @@ class Eclairage:
     matrice = couleur.SRGB.matrice
     marques = None
     pages = 1
-    bits = 8
+    bits = bits_tableau = 8
 
     def __init__(self, rti, lumiere, rendu, force, vite):
         self.rti, self.vite = rti, vite

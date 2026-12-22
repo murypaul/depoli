@@ -106,21 +106,16 @@ class Lampe(QWidget):
         self.force.setToolTip(textes.FORCE)
         self.force.valueChanged.connect(lambda v: vue.doser(v / 100))
         boite.addWidget(self.force, 0, Qt.AlignHCenter)
-        self.liee = bouton(textes.LIEE, lambda: vue.lier(not vue.liee), coche=True)
-        boite.addWidget(self.liee)
         self.hide()
-
-
 
     def montrer(self, vue):
         k = vue.cote_lumiere
+        a = vue.aides[k]
         self.disque.placer(*vue.direction(k))
         for cle, b in self.boutons.items():
-            b.setChecked(vue.rendus[k] == cle)
+            b.setChecked(a.rendu_rti == cle)
         self.force.blockSignals(True)
-        self.force.setValue(round(vue.force[k] * 100))
+        self.force.setValue(round(a.force * 100))
         self.force.blockSignals(False)
-        self.force.setVisible(vue.rendus[k] == rti.REFLETS)
-        self.liee.setVisible(bool(vue.mode))
-        self.liee.setChecked(vue.liee)
+        self.force.setVisible(a.rendu_rti == rti.REFLETS)
         self.adjustSize()

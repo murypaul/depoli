@@ -52,9 +52,8 @@ class Fenetre(QWidget):
         self._construire(budget, lire)
         fond = FOND_SOMBRE if self.preferences.value('fond_sombre', False, bool) else FOND_MOYEN
         self.vue.fond = fond
-        self.vue.colonnes = self.preferences.value('grille_colonnes', self.vue.colonnes, int)
-        self.vue.rangees = self.preferences.value('grille_rangees', self.vue.rangees, int)
-        self.vue.quadriller()    # borne les nombres relus
+        self.vue.quadriller(colonnes=self.preferences.value('grille_colonnes', self.vue.colonnes, int),
+                            rangees=self.preferences.value('grille_rangees', self.vue.rangees, int))
         self.resize(self.preferences.value('taille', QSize(1280, 800), QSize))
         self._vide(True)
         QApplication.instance().installEventFilter(self)
@@ -188,6 +187,10 @@ class Fenetre(QWidget):
         self.vue.quadriller(**{attribut: max(getattr(self.vue, attribut) + pas, 1)})
         self.preferences.setValue(f'grille_{attribut}', getattr(self.vue, attribut))
 
+    def basculer_lien(self):
+        if self.vue.mode:
+            self.vue.lier(not self.vue.lie)
+
     def basculer_garder(self):
         self.navigation.garder = not self.navigation.garder
         self._etat_outils()
@@ -208,7 +211,7 @@ class Fenetre(QWidget):
         self.bas.montrer(v, self.navigation.garder)
         self.haut.b_infos.setChecked(self.infos_ouvertes)
         self.infos.ecretees.setChecked(v.ecretage)
-        self.haut.montrer(v.mode)
+        self.haut.montrer(v.mode, v.lie)
         self.flottants.montrer(self.en_plein_ecran())
         self.etat.diriger(v)
         self.flottants.placer()
@@ -253,7 +256,7 @@ class Fenetre(QWidget):
         elif not reussie:
             self.etat.legende.dire(textes.MEMOIRE)
             return
-        if self.vue.ecretage or isinstance(image, zones.ImageZones):
+        if self.vue.ecretees or isinstance(image, zones.ImageZones):
             self.vue.actualiser()
         self._renseigner()
 
@@ -261,7 +264,7 @@ class Fenetre(QWidget):
         v = self.vue
         self.bas.montrer_zoom(v)
         self._etat_outils()
-        rendus = [v.rendus[k] for k in v.cotes_rti()]    # les mentions les disent
+        rendus = [v.aides[k].rendu_rti for k in v.cotes_rti()]    # les mentions les disent
         if rendus != self._rendus:
             self._rendus = rendus
             self._renseigner()

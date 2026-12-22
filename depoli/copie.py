@@ -117,7 +117,7 @@ def tonalite(image, reglages, inverse=False, assoc=False):
     Espace du profil du fichier ; contraste sur les codes sRGB. inverse : codes à lire à l'envers (le blanc
     vaut 0), la sortie est alors à l'endroit.
     """
-    codes = np.linspace(0, 1, 1 << image.bits)
+    codes = np.linspace(0, 1, 1 << image.bits_tableau)
     if inverse:
         codes = 1 - codes
     il = np.array([c(codes) for c in image.profil.courbes])
@@ -145,7 +145,7 @@ def _champs(image, source, pose, reglages):
     inverse = tiff and source.nombre(262) == 0    # MINISWHITE
     alpha = []
     if canaux in (2, 4):
-        genre = source.nombre(338, 2) if tiff else 2
+        genre = source.nombre(338, 2) if tiff else 1 if image.premul else 2
         alpha = [genre]
     photometrie = 'rgb' if canaux >= 3 else 'miniswhite' if inverse and reglages is None else 'minisblack'
     champs = {'photometric': photometrie, 'planarconfig': 'contig'}
@@ -346,6 +346,8 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
             source = balises.Balises() if calculee else balises.lire(image.chemin)
         except balises.Illisibles:
             raise Echec(textes.METADONNEES) from None
+        # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
+        icc = source.icc or image.profil.octets or None
         champs, inverse = _champs(image, source, pose, reglages)
         transformer = None
         if reglages is not None:
@@ -358,11 +360,11 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
         chemin = os.path.join(dossier, PROVISOIRE.format(os.path.splitext(nom)[0][:60], secrets.token_hex(4)))
         with open(chemin, 'x+b') as f:    # création exclusive
             provisoire = chemin
-            sommes = _ecrire(f, a, transformer, champs, source.icc, annule)
+            sommes = _ecrire(f, a, transformer, champs, icc, annule)
             _sous_repertoires(f, source)
             f.flush()
             os.fsync(f.fileno())
-        _verifier_copie(provisoire, a.shape, a.dtype, source.icc, sommes, annule)
+        _verifier_copie(provisoire, a.shape, a.dtype, icc, sommes, annule)
         _intact(image)
         verifier(annule)
         _placer(provisoire, destination)

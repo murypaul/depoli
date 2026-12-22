@@ -41,6 +41,9 @@ class BarreHaut(QWidget):
                               accessible=textes.PLEIN_ECRAN)
         self.b_aide = bouton('?', lambda: fenetre.ouvrir_aide(self.b_aide), infobulle=textes.AIDE,
                              accessible=textes.AIDE)
+        self.b_lier = bouton(textes.LIER, fenetre.basculer_lien, infobulle=textes.LIER_BULLE, dessin='cadenas',
+                             coche=True)
+        self.b_lier.hide()
         self.b_cote = bouton(textes.COTE_A_COTE, lambda: fenetre.disposer(COTE), coche=True)
         self.b_rideau = bouton(textes.RIDEAU, lambda: fenetre.disposer(RIDEAU), coche=True)
         self.segment = groupe(self.b_cote, self.b_rideau, ecart=2)
@@ -52,12 +55,15 @@ class BarreHaut(QWidget):
         h.addSpacing(6)
         h.addWidget(self.position)
         h.addStretch(1)
+        h.addWidget(self.b_lier)
         h.addWidget(self.segment)
         for b in (self.b_comparer, self.b_infos, self.b_plein, self.b_aide):
             h.addWidget(b)
 
-    def montrer(self, mode):
+    def montrer(self, mode, lie):
         """mode : disposition de la comparaison, ou ''."""
+        self.b_lier.setVisible(bool(mode))
+        self.b_lier.setChecked(lie)
         self.b_comparer.setChecked(bool(mode))
         self.segment.setVisible(bool(mode))
         self.b_cote.setChecked(mode == COTE)
@@ -272,7 +278,7 @@ class BarreEtat(QWidget):
             self.profil.dire('' if i.sans_profil else i.profil.nom)
             if i.sans_profil:
                 mentions.append(textes.SANS_PROFIL)
-        rendus = {vue.rendus[k] for k in vue.cotes_rti()}
+        rendus = {vue.aides[k].rendu_rti for k in vue.cotes_rti()}
         if rti.REFLETS in rendus:
             mentions.append(textes.MENTION_REFLETS)
         if rti.RELIEF in rendus:
@@ -290,11 +296,10 @@ class BarreEtat(QWidget):
     @staticmethod
     def _legende(vue):
         """Sens des couleurs des zones écrêtées, ou pourquoi elles manquent."""
-        if not vue.ecretage:
-            return ''
-        affichees = [x for x in vue.images if x is not None and not isinstance(x, rti.Rti)]
+        cotes = [k for k in vue.cotes() if vue.aides[k].ecretage and vue.images[k] is not None]
+        affichees = [vue.images[k] for k in cotes if not isinstance(vue.images[k], rti.Rti)]
         if not affichees:
-            return textes.ECRETEES_RTI if vue.cotes_rti() else ''
+            return textes.ECRETEES_RTI if cotes else ''
         sans = [x for x in affichees if x.marques is None]
         if not sans:
             return textes.LEGENDE_ECRETEES

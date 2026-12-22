@@ -82,6 +82,7 @@ class Flottants(QObject):
         for etiquette, n in zip(self.v_grille, (v.colonnes, v.rangees), strict=True):
             etiquette.setText(str(n))
         self.puce.setVisible(v.ref is not None and v.modifie and not plein)
+        self.b_retablir.setEnabled(v.retablissable or not v.modifie)    # grisé seulement sous le bandeau
         self.b_copie.setEnabled(self.fenetre.copies.possible())
         eclaire = v.cote_lumiere is not None
         if eclaire:

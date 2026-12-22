@@ -1,6 +1,7 @@
 imagecodecs==2026.11.11
 numpy==2.5.5
 pillow==13.0.0
+pillow_heif==1.9.0
 PySide6_Essentials==6.12.1
 shiboken6==6.12.1
 tifffile==2026.12.12

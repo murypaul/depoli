@@ -56,6 +56,7 @@ class Charge:
     taille: tuple = None            # (largeur, hauteur) affichées, si `valeurs` n'est pas l'image entière
     apercu: tuple = None            # (ex, ey) : `valeurs` est un pixel sur ex, ey, en attendant l'image
     nef: bool = False               # aperçu JPEG d'un NEF
+    profondeur: int = 0             # bits du fichier, s'ils n'emplissent pas ceux du tableau (10, 12)
 
     @property
     def largeur(self):
@@ -67,6 +68,12 @@ class Charge:
 
     @property
     def bits(self):
+        """Profondeur du fichier."""
+        return self.profondeur or self.bits_tableau
+
+    @property
+    def bits_tableau(self):
+        """Bits des valeurs en mémoire, et d'une copie."""
         return self.valeurs.dtype.itemsize * 8
 
     @property
@@ -80,7 +87,10 @@ class Charge:
 
     def valeur(self, i, j):
         """Valeurs lues dans le fichier au pixel affiché (i, j) ; None tant qu'il n'est pas lu."""
-        return None if self.apercu else [int(v) for v in self.valeurs[j, i]]
+        if self.apercu:
+            return None
+        decalage = self.bits_tableau - self.bits
+        return [int(v) >> decalage for v in self.valeurs[j, i]]
 
     def source(self, a, largeur, hauteur, marquer=False):
         """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image."""
@@ -150,12 +160,13 @@ def _pyramide(image, annule):
 def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genre, signature, annule):
     """Charge complète à partir des valeurs dans le repère du fichier."""
     verifier(annule)
-    format_, compression, resolution = genre
+    format_, compression, resolution, *profondeur = genre
     orientation = valide(orientation)
     if resolution and couchee(orientation):
         resolution = resolution[::-1]
     image = Charge(chemin, orienter(valeurs, orientation), orientation, pages, premul=alpha == 1,
-                   signature=signature, format=format_, compression=compression, resolution=resolution)
+                   signature=signature, format=format_, compression=compression, resolution=resolution,
+                   profondeur=profondeur[0] if profondeur and profondeur[0] > 8 else 0)
     preparer_couleur(image, profil, inverse)
     _pyramide(image, annule)
     return image

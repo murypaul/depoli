@@ -15,7 +15,9 @@ TRACES = {
     'negatif': 'M10 2a8 8 0 1 0 0 16zM10 2a8 8 0 0 1 0 16',
     'gris': 'M3 3h14v14H3zM7.7 3v14M12.3 3v14M14 6h1M14 9h1M14 12h1',
     'grille': 'M5 2h10l3 3v10l-3 3H5l-3-3V5zM2 10h16M10 2v16',
-    'garder': 'M5 9V6a5 5 0 0 1 10 0v3M3 9h14v9H3z',
+    'garder': 'M7 2h6M8 2v6l-3 3v2h10v-2l-3-3V2M10 13v5',    # punaise
+    'cadenas': ('M5 9V6a5 5 0 0 1 9.6-2M3 9h14v9H3z',    # ouvert, puis fermé (bouton enfoncé)
+                'M5 9V6a5 5 0 0 1 10 0v3M3 9h14v9H3z'),
     'comparer': 'M2 3h16v14H2zM10 3v14',
     'infos': 'M10 9v5M10 6v.1M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
 }
@@ -24,8 +26,10 @@ CLAIR, SOMBRE = '#ededed', '#1a1a1a'    # sombre : sur le fond clair d'un bouton
 
 def icone(nom, taille=19):
     resultat = QIcon()
-    for trait, etat in ((CLAIR, QIcon.Off), (SOMBRE, QIcon.On)):
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="{TRACES[nom]}" fill="none" '
+    trace = TRACES[nom]
+    repos, enfonce = trace if isinstance(trace, tuple) else (trace, trace)
+    for d, trait, etat in ((repos, CLAIR, QIcon.Off), (enfonce, SOMBRE, QIcon.On)):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="{d}" fill="none" '
                f'stroke="{trait}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>')
         rendu = QSvgRenderer(QByteArray(svg.encode()))
         for facteur in (1, 2, 3):

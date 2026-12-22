@@ -6,6 +6,7 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 
 - TIFF 8 et 16 bits, y compris BigTIFF. Un fichier plus grand que la mémoire se lit s'il contient des tuiles et une pyramide.
 - JPEG et PNG.
+- HEIC et HEIF, 8, 10 et 12 bits : image principale.
 - NEF : aperçu JPEG intégré.
 - RTI : PTM, HSH et Relight, avec lumière mobile.
 

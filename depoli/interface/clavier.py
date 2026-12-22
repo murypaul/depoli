@@ -68,6 +68,7 @@ def traiter(fenetre, e):
         Qt.Key_G: fenetre.basculer_grille,
         Qt.Key_K: fenetre.basculer_garder,
         Qt.Key_C: fenetre.basculer_comparaison,
+        Qt.Key_L: fenetre.basculer_lien,
         Qt.Key_I: fenetre.basculer_infos,
         Qt.Key_B: fenetre.basculer_fond,
         Qt.Key_F: fenetre.plein_ecran,

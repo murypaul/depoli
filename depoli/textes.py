@@ -9,7 +9,8 @@ OUVRIR_BOUTON = 'Ouvrir…'
 OUVRIR = 'Ouvrir'
 OUVRIR_TOUCHE = 'Ouvrir (Ctrl+O)'
 TITRE_OUVRIR = 'Ouvrir une image'
-FILTRE = 'Images et RTI (*.tif *.tiff *.jpg *.jpeg *.png *.nef *.ptm *.rti *.hsh info.json);;Tous les fichiers (*)'
+FILTRE = ('Images et RTI (*.tif *.tiff *.jpg *.jpeg *.png *.heic *.heif *.nef *.ptm *.rti *.hsh info.json);;'
+          'Tous les fichiers (*)')
 PLEIN_ECRAN = 'Plein écran'
 PLEIN_ECRAN_TOUCHE = 'Plein écran (F)'
 PRECEDENTE = 'Image précédente'
@@ -26,6 +27,8 @@ COMPARER = 'Comparer'
 COMPARER_BULLE = 'C'
 COTE_A_COTE = 'Côte à côte'
 RIDEAU = 'Rideau'
+LIER = 'Lier les réglages'
+LIER_BULLE = 'L'
 CHOISIR_FICHIER = 'Choisir un fichier…'
 CHANGER = 'Changer…'
 REMPLACER = 'Remplacer {}'
@@ -53,6 +56,7 @@ PROFONDEUR = '{} bits non géré'
 FORMAT = 'Format non géré'
 DEFECTUEUX = 'Fichier défectueux : {}'
 TRONQUE = 'données manquantes'
+DONNEES = 'données illisibles'
 INTROUVABLE = 'Fichier introuvable'
 REFUSE = 'Accès refusé'
 MEMOIRE = 'Mémoire insuffisante'
@@ -180,6 +184,7 @@ TOUCHES = (
     ('Grille', 'G'),
     ('Garder zoom et réglages', 'K'),
     ('Comparer, fermer la comparaison', 'C'),
+    ('Comparaison : lier les réglages', 'L'),
     ('Infos', 'I'),
     ('Fond gris moyen, fond sombre', 'B'),
     ('Ouvrir', 'Ctrl+O'),
@@ -193,7 +198,6 @@ LUMIERE = 'Lumière'
 LUMIERE_BULLE = "Ctrl+glisser sur l'image ; double-clic : de face"
 RENDUS = {'naturel': 'Naturel', 'reflets': 'Reflets', 'relief': 'Relief'}
 FORCE = 'Force des reflets'
-LIEE = 'Lumière liée'
 MEME_IMAGE = 'Même image'
 DIRECTION = 'Lumière : azimut {}°, hauteur {}°'
 MENTION_REFLETS = 'Reflets renforcés'
