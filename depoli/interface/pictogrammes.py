@@ -16,6 +16,7 @@ TRACES = {
     'gris': 'M3 3h14v14H3zM7.7 3v14M12.3 3v14M14 6h1M14 9h1M14 12h1',
     'grille': 'M5 2h10l3 3v10l-3 3H5l-3-3V5zM2 10h16M10 2v16',
     'garder': 'M7 2h6M8 2v6l-3 3v2h10v-2l-3-3V2M10 13v5',    # punaise
+    'analyse': 'M3 5h6M13 5h4M11 3v4M3 10h2M9 10h8M7 8v4M3 15h8M15 15h2M13 13v4',    # réglettes
     'cadenas': ('M5 9V6a5 5 0 0 1 9.6-2M3 9h14v9H3z',    # ouvert, puis fermé (bouton enfoncé)
                 'M5 9V6a5 5 0 0 1 10 0v3M3 9h14v9H3z'),
     'comparer': 'M2 3h16v14H2zM10 3v14',

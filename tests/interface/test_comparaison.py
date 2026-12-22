@@ -416,7 +416,7 @@ def test_e13_02_cadenas_visible_et_ferme_en_comparaison(fenetre, qtbot, serie):
     w = fenetre(serie / '1.png')
     b = w.haut.b_lier
     assert not b.isVisible() and b.text() == 'Lier les réglages'
-    touche(w, Qt.Key_L)    # sans comparaison : rien
+    touche(w, Qt.Key_L, Qt.ShiftModifier)    # sans comparaison : rien
     assert w.vue.lie
     w.comparer(str(serie / '2.png'))
     attendre(qtbot, w)
@@ -425,14 +425,14 @@ def test_e13_02_cadenas_visible_et_ferme_en_comparaison(fenetre, qtbot, serie):
     assert ferme != b.icon().pixmap(19, 19, QIcon.Normal, QIcon.Off).toImage()
     b.click()
     assert not w.vue.lie and not b.isChecked()
-    touche(w, Qt.Key_L)
+    touche(w, Qt.Key_L, Qt.ShiftModifier)
     assert w.vue.lie and b.isChecked()
-    touche(w, Qt.Key_L)
+    touche(w, Qt.Key_L, Qt.ShiftModifier)
     touche(w, Qt.Key_C)    # fermer, puis comparer de nouveau : cadenas fermé
     w.comparer(str(serie / '3.png'))
     attendre(qtbot, w)
     assert w.vue.lie and b.isChecked()
-    assert ('Comparaison : lier les réglages', 'L') in textes.TOUCHES
+    assert ('Comparaison : lier les réglages', 'Maj+L') in textes.TOUCHES
 
 
 def test_e13_02_ferme_tout_va_aux_deux(liees):

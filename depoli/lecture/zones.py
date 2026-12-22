@@ -17,7 +17,7 @@ from PySide6.QtCore import Signal
 
 from depoli import couleur, noyau, systeme, textes
 from depoli.lecture import memoire
-from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, convertir, niveau_utile
+from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, allege, convertir, niveau_utile
 from depoli.lecture.erreurs import verifier
 from depoli.lecture.fils import Travailleur
 from depoli.orientation import DROIT, couchee, orienter, vers_fichier
@@ -100,8 +100,9 @@ class ImageZones(HorsMemoire):
         self._verrou = threading.Lock()
         self._zone = None             # (m, boîte, pixels, marques) entièrement lue
         self.attendu = False          # quelque chose à l'écran attend un segment
-        # (à l'écran, autour) des deux dernières fenêtres calculées : la même image peut être des deux côtés
-        self._demandes, self.pointeur = deque(maxlen=2), []
+        # (à l'écran, autour) des trois dernières fenêtres calculées : la même image peut être des deux côtés, et sous
+        # la loupe
+        self._demandes, self.pointeur = deque(maxlen=3), []
         petits = [m for m, p in plans.items() if max(p.largeur, p.hauteur) <= FOND_MAXI]
         self.fond_m = min(petits) if petits else max(plans)
         self._fond_fichier = self._lire_fond(annule)
@@ -222,14 +223,18 @@ class ImageZones(HorsMemoire):
         dst[t - y0:b - y0, g - x0:d - x0] = self._fond_fichier.take(ys, 0).take(xs, 1)
 
     # rendu
-    def source(self, a, largeur, hauteur, marquer=False):
+    def source(self, a, largeur, hauteur, marquer=False, vite=False, lourd=False):
         W, H = self.largeur, self.hauteur
-        n = min(niveau_utile(a), nombre_de_niveaux(W, H) - 1)
-        if n and self.exacts is not None:
+        dernier = nombre_de_niveaux(W, H) - 1
+        n = min(niveau_utile(a), dernier)
+        k = min(n + allege(a, vite, lourd), dernier)    # le niveau lu : n, ou le suivant en mouvement
+        self.approche = False
+        if k and self.exacts is not None:
+            self.approche = k > n
             self.etat = (False, False, None)
             self._demander([], [])
-            return Source(self.exacts[n], couleur.TABLE_NIVEAUX, True, 1 << n, 1 << n,
-                          marques=self.marques[n] if marquer else None)
+            return Source(self.exacts[k], couleur.TABLE_NIVEAUX, True, 1 << k, 1 << k,
+                          marques=self.marques[k] if marquer else None)
         # en réduction sans niveaux exacts : les marques du parcours, au niveau le plus fin qu'il a gardé
         reduites, bloc, marquage = None, 0, None
         if marquer and n:
@@ -238,7 +243,8 @@ class ImageZones(HorsMemoire):
                 niveau = next(k for k in range(n, len(self.marques)) if self.marques[k] is not None)
                 reduites, bloc = self.marques[niveau], 1 << niveau
                 marquage = bloc if niveau > n else None
-        m = max(k for k in self.plans if k <= n)
+        m = max(p for p in self.plans if p <= k)
+        self.approche = m > max(p for p in self.plans if p <= n)    # sans pyramide dans le fichier : rien à alléger
         boite = self._boite(a, largeur, hauteur, m, 2)
         if m >= self.fond_m or (boite[2] - boite[0]) * (boite[3] - boite[1]) > ZONE_MAXI:
             self.etat = (False, self.fond_m > 0, marquage)

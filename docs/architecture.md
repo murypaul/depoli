@@ -12,6 +12,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `rendu.py` | niveau de pyramide, profil d'écran (`Ecran`), `Reglages`, `rendre()` |
 | `couleur.py` | profils ICC : matrice et courbes, lcms pour les profils à tables |
 | `orientation.py` | les huit orientations : composer, appliquer à un tableau |
+| `filtres.py` | outils d'analyse sur les couleurs et les tons : `Filtres`, statistiques figées (`Mesure`) |
 | `copie.py` | écrit les fichiers de l'opérateur : copie TIFF (bandes, ou tuiles et pyramide), relue puis mise en place sans écrasement |
 | `miseajour.py` | **seul module qui contacte le réseau** : dernière version, téléchargement, contrôle, installation |
 | `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement |
@@ -26,6 +27,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `niveaux.c` | niveaux de pyramide, marques et histogramme |
 | `copie.c` | tons d'une copie enregistrée |
 | `rti.c` | éclairage d'un RTI, réductions des coefficients |
+| `filtres.c` | couleurs décorrélées, contraste local, quantification et différence des codes flottants |
 
 | `lecture/` | Rôle |
 |---|---|
@@ -46,7 +48,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `vue.py`, `dessin.py` | zone d'image : géométrie, souris, dessin ; grille et messages |
 | `barres.py`, `flottants.py` | barres ; éléments posés sur l'image |
 | `clavier.py`, `menus.py` | raccourcis, menus |
-| `comparaison.py`, `lumiere.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
+| `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur et codes des touches |
@@ -72,6 +74,28 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 **Comparaison.** Une seule `Vue`, deux images, un côté actif ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 
 **Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py`, `lecture/memoire.py` et `lecture/zones.py`.
+
+## Outils d'analyse
+
+Éteints à l'ouverture, sans coût : le rendu suit alors le chemin ordinaire. Ils sont propres à chaque côté (`Aides.filtres`, `Aides.regle`) et suivent le cadenas. Rien n'en est mémorisé ni enregistré dans une copie.
+
+- **Canal isolé** : dans la matrice de rendu. C'est le canal du fichier, en lumière linéaire, pas celui de l'écran.
+- **Couleurs décorrélées et contraste local** : chemin flottant de `rendu.c` (codes d'écran sur 4 flottants, le quatrième vaut 0 sur le fond), puis `filtres.c`. Seule la fenêtre est calculée, avec une marge de 32 pixels pour le contraste local.
+- **Couleurs décorrélées** : moyenne et covariance des codes de la partie visible du côté actif, mesurées au premier dessin puis figées ; écart type de 0,2 sur chaque composante principale. Liés, les deux côtés reçoivent la même transformation. Image grise (moins de 2 niveaux entre canaux) : sans effet. Tant que des zones d'un fichier manquent, la mesure reste provisoire.
+- **Contraste local** : sur la luminance des codes, `dose x 0,18 x (Y - moyenne) / (écart type + 0,04)`, voisinage de 65 x 65 pixels, ajouté aux trois canaux. Sommes entières glissantes : ni pavés ni dépendance au cadrage. Le rayon est en pixels d'écran : le coût ne dépend pas du zoom et l'effet garde la même taille à l'écran ; il change donc avec le zoom.
+- **Différence** : |A - B| des codes d'écran de chaque côté, multiplié par le facteur. Refusée si les tailles affichées diffèrent.
+- **Bascule et différence** : modes de la vue où les deux volets sont la vue entière (`SUPERPOSES`).
+- **Loupe** : un second rendu de 321 x 321 pixels au zoom 1, avec les aides du côté visé.
+- **Règle** : points au centre de pixels de l'image ; traits et étalonnages rangés par image (chemin, taille, signature), en mémoire. La résolution du fichier ne sert jamais.
+
+## Mouvement et arrêt
+
+Un seul mécanisme, pour les RTI et les outils d'analyse. `Vue.composer` demande un rendu `vite` tant que l'image bouge ou qu'un réglage change ; `image.source(..., vite, lourd)` peut alors rendre une source plus grossière et le dit dans `approche`. La vue redessine exactement 120 ms après l'arrêt (`REPOS`, `affiner`).
+
+- **Outils d'analyse** (`lourd` : couleurs décorrélées, contraste local, différence), sous 100 % : un niveau de pyramide de plus (`charge.allege`). Au 1:1 et au-dessus, toujours exact. Sans outil, rien ne change. Fichier lu par zones : de même ; sans niveaux exacts en mémoire ni pyramide dans le fichier, il n'y a rien de plus grossier à lire.
+- **RTI** : coefficients réduits en réduction, et un niveau plus grossier quand le calcul juste approcherait 16 ms.
+- Les statistiques des couleurs décorrélées ne se mesurent que sur un rendu exact.
+- Le seuil de 16 ms de `test_durees.py` porte sur le rendu en mouvement. Le rendu exact à l'arrêt y est affiché sans seuil. Il s'allonge d'environ 20 % quand la machine calcule sans pause depuis plus de 28 s (limite de puissance du processeur).
 
 ## Fils d'exécution
 
@@ -125,7 +149,7 @@ Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 terme
 - Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.
 - « Même image » : le même RTI sous deux lumières, cadenas « Lier les réglages » ouvert.
 - Ni histogramme ni zones écrêtées. Valeur sous le pointeur : « Calculé ». Copie : TIFF 8 bits du rendu en cours.
-- Pendant un mouvement, en réduction, le rendu part de coefficients réduits ; le calcul exact revient 120 ms après l'arrêt.
+- Pendant un mouvement, en réduction, le rendu part de coefficients réduits (voir « Mouvement et arrêt »).
 
 ## Enregistrer une copie
 

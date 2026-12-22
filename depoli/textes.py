@@ -28,7 +28,7 @@ COMPARER_BULLE = 'C'
 COTE_A_COTE = 'Côte à côte'
 RIDEAU = 'Rideau'
 LIER = 'Lier les réglages'
-LIER_BULLE = 'L'
+LIER_BULLE = 'Maj+L'
 CHOISIR_FICHIER = 'Choisir un fichier…'
 CHANGER = 'Changer…'
 REMPLACER = 'Remplacer {}'
@@ -142,6 +142,34 @@ CANAUX = 'Canaux supplémentaires : copie impossible'
 VERIFICATION = 'Relecture différente de l\'image'
 DOSSIER_SANS_GARANTIE = 'Ce disque ne garantit pas l\'écriture sans écrasement'
 
+ANALYSE = 'Analyse'
+ANALYSE_BULLE = 'A'
+DECORRELEES = 'Couleurs décorrélées'
+REMESURER = 'Remesurer'
+GRIS_SANS_EFFET = 'Image grise : sans effet'
+CONTRASTE_LOCAL = 'Contraste local'
+NOMS_CANAUX = ('Rouge', 'Vert', 'Bleu')
+LOUPE = 'Loupe : L maintenue'
+REGLE = 'Règle'
+LONGUEUR = 'Longueur en mm'
+ETALONNER = 'Étalonner'
+NON_ETALONNE = 'Non étalonnée'
+ETALONNE = 'Étalonnée sur cette image'
+PX = '{} px'
+MM = '{} mm ({} px)'
+BASCULE = 'Bascule'
+BASCULE_BULLE = 'X'
+DIFFERENCE = 'Différence'
+FACTEUR = '× {}'
+MOINS_AMPLIFIE, PLUS_AMPLIFIE = 'Différence : amplification moindre', 'Différence : amplification plus forte'
+DIFF_TAILLES = 'Différence impossible : tailles différentes\n{} × {} et {} × {}'
+TAILLES_DIFFERENTES = 'Tailles différentes : même position relative'
+MENTION_DECORRELEES = 'Fausses couleurs : décorrélées'
+MENTION_LOCAL = 'Contraste local'
+MENTION_CANAL = 'Canal {} seul'
+MENTION_DIFFERENCE = 'Différence × {}'
+COPIE_OUTILS = "Outils d'analyse non enregistrés"
+
 INFOS = 'Infos'
 INFOS_BULLE = 'I'
 HISTOGRAMME = 'Histogramme'
@@ -201,7 +229,10 @@ TOUCHES = (
     ('Grille', 'G'),
     ('Garder zoom et réglages', 'K'),
     ('Comparer, fermer la comparaison', 'C'),
-    ('Comparaison : lier les réglages', 'L'),
+    ('Comparaison : lier les réglages', 'Maj+L'),
+    ('Comparaison : bascule', 'X'),
+    ('Analyse', 'A'),
+    ('Loupe 1:1', 'L maintenue'),
     ('Infos', 'I'),
     ('Fond gris moyen, fond sombre', 'B'),
     ('Ouvrir', 'Ctrl+O'),
@@ -279,6 +310,12 @@ MAJ_TROP_GROSSE = 'Archive trop grosse'
 MAJ_INCOMPLETE = 'Archive incomplète'
 MAJ_CONTENU = 'Contenu inattendu : archive refusée'
 MAJ_INSTALLATEUR = '{}\nJournal : {}'
+
+
+def longueur(px, mm_par_px=None):
+    """Longueur de la règle : en pixels du fichier, précédée des mm si l'image est étalonnée."""
+    pixels = f'{px:.0f}' if abs(px - round(px)) < .05 else decimal(px)
+    return PX.format(pixels) if mm_par_px is None else MM.format(decimal(px * mm_par_px, '.2f'), pixels)
 
 
 def decimal(x, forme='.1f'):

@@ -1,8 +1,11 @@
 """La zone d'image : géométrie en pixels physiques, souris, dessin.
 
 Une ou deux images (`images`, côtés 0 et 1) partagent zoom et position. Chaque côté a ses aides (`aides`) :
-orientation, tons, lumière, grille, zones écrêtées ; liées (`lie`), un réglage va aux deux. Chaque côté a son
-volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est calculée.
+orientation, tons, lumière, grille, zones écrêtées, outils d'analyse ; liées (`lie`), un réglage va aux deux.
+Chaque côté a son volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est
+calculée. En bascule et en différence, les deux volets sont la vue entière.
+
+Les traits de la règle et les étalonnages sont rangés par image, en mémoire seulement, en pixels de l'image.
 
 La position commune est le décalage du centre affiché depuis le milieu de l'image, dans le sens de l'écran, en
 parts de sa largeur et de sa hauteur telles que les tourne `_pose_commune` : la pose que les deux côtés ont
@@ -15,6 +18,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
 from depoli import rendu, textes
+from depoli.filtres import AUCUN, Filtres, Mesure
 from depoli.interface import dessin
 from depoli.lecture import rti, zones
 from depoli.orientation import DROIT, MIROIR_H, MIROIR_V, appliquer, composer, transposee
@@ -25,11 +29,14 @@ FACTEUR = 1.25
 MARGE = 24    # autour d'une image ajustée, en pixels logiques
 SEUIL_GLISSER = 4
 GRILLE_MAXI = 50
-COTE, RIDEAU = 'cote', 'rideau'    # modes de comparaison ; '' : une seule image
+COTE, RIDEAU, BASCULE, DIFFERENCE = 'cote', 'rideau', 'bascule', 'difference'    # comparaison ; '' : une seule image
+SUPERPOSES = (BASCULE, DIFFERENCE)    # les deux images occupent la même place
+FACTEURS = (1, 2, 4, 8, 16, 32, 64)   # amplification de la différence
+COTE_LOUPE = 321                      # pixels physiques, impair : un pixel au centre
 COUPE_MINI = .02
 TRAIT = '#464646'    # entre les deux vues côte à côte
 FACE = (0.0, 0.0)    # lumière de face
-REPOS = 120          # ms sans changement avant de refaire le calcul exact d'un RTI réduit
+REPOS = 120          # ms sans changement avant de refaire le calcul exact après un rendu approché
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,8 @@ class Aides:
     grille: bool = False
     colonnes: int = 6
     rangees: int = 4
+    filtres: Filtres = AUCUN
+    regle: bool = False
 
     def sans_reglage(self):
         """La grille et les zones écrêtées restent."""
@@ -61,6 +70,7 @@ class Vue(QWidget):
     menu = Signal(QPointF, QPoint)  # position dans la vue, position à l'écran
     actif_change = Signal()         # l'autre côté devient actif
     lecture_change = Signal()       # une zone attend son segment, ou ne l'attend plus
+    mesure = Signal()               # les statistiques des couleurs décorrélées sont mesurées
     lecteur = None                  # lit les segments des images montrées par zones
     # ce que montrent les commandes
     pose, miroirs, reglages = map(_du_cote_actif, ('pose', 'miroirs', 'reglages'))
@@ -85,6 +95,11 @@ class Vue(QWidget):
         self._repos.timeout.connect(self.affiner)
         self._eclaire = False      # Ctrl + glisser en cours
         self._etats = []
+        self._mesures = []
+        self.traits, self.etalons = {}, {}    # par image : les deux points de la règle ; mm par pixel
+        self.facteur = 8                      # amplification de la différence
+        self._avant = COTE                    # disposition à retrouver après la bascule ou la différence
+        self.loupe = False
         self._frac = (0.0, 0.0)    # décalage du widget par rapport à la grille physique
         self._tampon = self._cle = None
         self.pointeur = None
@@ -114,6 +129,10 @@ class Vue(QWidget):
 
     def cotes(self):
         return (0, 1) if self.mode else (0,)
+
+    def montres(self):
+        """Côtés dessinés."""
+        return (self.actif,) if self.mode in SUPERPOSES else self.cotes()
 
     def vises(self, k=None):
         """Côtés que change une commande adressée au côté `k` (l'actif)."""
@@ -164,11 +183,11 @@ class Vue(QWidget):
         self._changer(self.cote_lumiere, force=force)
         self.actualiser()
 
-    def montree(self, k, vite=False):
+    def montree(self, k):
         """Ce que le rendu lit du côté `k` : l'image, ou le RTI sous sa lumière."""
         image, a = self.images[k], self.aides[k]
         if isinstance(image, rti.Rti):
-            return image.eclairer(a.lumiere, a.rendu_rti, a.force, vite)
+            return image.eclairer(a.lumiere, a.rendu_rti, a.force)
         return image
 
     def affiner(self):
@@ -190,7 +209,7 @@ class Vue(QWidget):
     def volet(self, k):
         """(x, largeur) du volet où l'image est centrée ; colonnes [s0, s1) du tampon qu'elle occupe."""
         L = self.taille()[0]
-        if not self.mode:
+        if not self.mode or self.mode in SUPERPOSES:
             return 0, L, 0, L + 1    # une colonne de plus couvre les arrondis
         m = self.coupe()
         if self.mode == RIDEAU:
@@ -198,6 +217,8 @@ class Vue(QWidget):
         return (0, m - 1, 0, m - 1) if k == 0 else (m + 1, L - m - 1, m + 1, L + 1)
 
     def cote_sous(self, pos):
+        if self.mode in SUPERPOSES:
+            return self.actif
         return int(bool(self.mode) and self.pixel_ecran(pos)[0] >= self.coupe())
 
     def dims(self, k=None):
@@ -240,9 +261,12 @@ class Vue(QWidget):
     def affine(self, k=None):
         """Bande du côté `k` vers son image : X = a0 x + a1 y + a2, Y = a3 x + a4 y + a5."""
         k = self.ref if k is None else k
-        image, i = self.images[k], 1 / self.zoom(k)
         ox, oy = self.origine(k)
-        ox -= self.volet(k)[2]
+        return self._affine(k, self.zoom(k), ox - self.volet(k)[2], oy)
+
+    def _affine(self, k, z, ox, oy):
+        """Tampon vers image au zoom `z`, le coin de l'image tournée tombant en (ox, oy)."""
+        image, i = self.images[k], 1 / z
         p, q, r, s = self.aides[k].pose
         tx = image.largeur if p + r < 0 else 0
         ty = image.hauteur if q + s < 0 else 0
@@ -304,6 +328,7 @@ class Vue(QWidget):
     def comparer(self, mode=COTE):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
+        self._avant = COTE
         self.images[1], self.messages[1], self.hors[1] = None, '', None
         self.aides[1], self.lie = self.aides[0], True
         self.actualiser()
@@ -324,6 +349,36 @@ class Vue(QWidget):
     def disposer(self, mode):
         self.mode = mode
         self.actualiser()
+
+    def superposer(self, mode):
+        """Bascule ou différence : entre dans ce mode, ou revient à la disposition d'avant s'il y est."""
+        if not self.mode:
+            return
+        if self.mode == mode:
+            self.disposer(self._avant)
+            return
+        if self.mode not in SUPERPOSES:
+            self._avant = self.mode
+        self.disposer(mode)
+
+    def basculer_images(self):
+        """L'autre image, à la même place."""
+        if self.mode:
+            if self.mode != BASCULE:
+                self.superposer(BASCULE)
+            self.activer(1 - self.actif)
+
+    def amplifier(self, sens):
+        i = FACTEURS.index(self.facteur) + sens
+        self.facteur = FACTEURS[min(max(i, 0), len(FACTEURS) - 1)]
+        self.actualiser()
+
+    def refus_difference(self):
+        """Cause qui empêche la différence des deux images, ou ''."""
+        if self.mode != DIFFERENCE or None in self.images:
+            return ''
+        (w, h), (W, H) = self.dims(0), self.dims(1)
+        return '' if (w, h) == (W, H) else textes.DIFF_TAILLES.format(w, h, W, H)
 
     def tirer(self, coupure):
         self.coupure = min(max(coupure, COUPE_MINI), 1 - COUPE_MINI)
@@ -402,16 +457,18 @@ class Vue(QWidget):
     # aides d'analyse, à l'écran seulement
     def _modifie_en(self, k):
         a = self.aides[k]
-        return (a.pose != DROIT or a.reglages != rendu.NEUTRE
+        f = a.filtres
+        return (a.pose != DROIT or a.reglages != rendu.NEUTRE or f.local > 0 or f.canal is not None
+                or f.couleurs is not None and f.couleurs.matrice is not None
                 or isinstance(self.images[k], rti.Rti) and (a.lumiere != FACE or a.rendu_rti != rti.NATUREL))
 
     @property
     def modifie(self):
-        return any(map(self._modifie_en, self.cotes()))
+        return self.mode == DIFFERENCE or any(map(self._modifie_en, self.cotes()))
 
     @property
     def retablissable(self):
-        return any(self._modifie_en(k) for k in self.cotes() if k in self.vises())
+        return self.mode == DIFFERENCE or any(self._modifie_en(k) for k in self.cotes() if k in self.vises())
 
     def tourner(self, t):
         """t : DROITE, GAUCHE, MIROIR_H ou MIROIR_V, par rapport à l'écran."""
@@ -440,10 +497,130 @@ class Vue(QWidget):
 
     def retablir(self):
         for c in self.vises():
+            if self.images[c] is not None:
+                self.traits.pop(self._cle_image(c), None)
             self.aides[c] = self.aides[c].sans_reglage()
+        if self.mode in SUPERPOSES:
+            self.mode = self._avant
         if self.lie:
             self._tourner_position(transposee(self._pose_commune))
         self.actualiser()
+
+    # outils d'analyse
+    def _filtrer(self, **valeurs):
+        for c in self.vises():
+            self.aides[c] = replace(self.aides[c], filtres=replace(self.aides[c].filtres, **valeurs))
+        self.actualiser()
+
+    def decorreler(self, active):
+        """Couleurs décorrélées, mesurées au prochain dessin sur la partie visible du côté actif (liés), puis
+        figées. Appelée de nouveau : nouvelle mesure."""
+        if active:
+            self._filtrer(couleurs=Mesure(), canal=None)
+        else:
+            self._filtrer(couleurs=None)
+
+    def contraster(self, dosage):
+        self._filtrer(local=dosage)
+
+    def isoler(self, canal):
+        """canal : 0, 1, 2, ou None. Un canal seul n'a pas de couleurs à décorréler."""
+        if canal is None:
+            self._filtrer(canal=None)
+        else:
+            self._filtrer(canal=canal, couleurs=None)
+
+    # règle
+    def mesurer(self, active):
+        for c in self.vises():
+            if not active and self.images[c] is not None:
+                self.traits.pop(self._cle_image(c), None)
+            self.aides[c] = replace(self.aides[c], regle=active)
+        self.update()
+        self.change.emit()
+
+    def _cle_image(self, k):
+        i = self.images[k]
+        return i.chemin, i.largeur, i.hauteur, i.signature
+
+    def points(self, k=None):
+        """Points posés sur l'image du côté `k`, si la règle y est : au plus deux, en pixels de l'image."""
+        k = self.actif if k is None else k
+        if self.images[k] is None or not self.aides[k].regle:
+            return []
+        return self.traits.get(self._cle_image(k), [])
+
+    def poser_point(self, pos, k):
+        """Point au centre du pixel visé ; un troisième commence un nouveau trait."""
+        if self.pixel_sous(pos) is None:
+            return
+        X, Y = self.point_image(pos, k)
+        point = math.floor(X) + .5, math.floor(Y) + .5
+        points = self.points(k)
+        if points[-1:] == [point]:
+            return
+        self.traits[self._cle_image(k)] = [point] if len(points) == 2 else [*points, point]
+        self.update()
+        self.change.emit()
+
+    def etalonnage(self, k=None):
+        """mm par pixel du fichier pour l'image du côté `k`, ou None."""
+        k = self.actif if k is None else k
+        return None if self.images[k] is None else self.etalons.get(self._cle_image(k))
+
+    def etalonner(self, mm):
+        """Le trait du côté actif mesure `mm` ; vaut pour cette image seulement."""
+        points = self.points()
+        if len(points) == 2 and mm > 0:
+            self.etalons[self._cle_image(self.actif)] = mm / math.dist(*points)
+            self.update()
+            self.change.emit()
+
+    def _place(self, point, k):
+        """Point de l'image vers le tampon de la fenêtre."""
+        (ox, oy), z, (u, v) = self.origine(k), self.zoom(k), self.vers_vue(*point, k)
+        return ox + z * u, oy + z * v
+
+    # loupe
+    def louper(self, active):
+        if active != self.loupe:
+            self.loupe = active
+            self.update()
+
+    def composer_loupe(self):
+        """(tampon au 1:1 autour du pixel sous le pointeur, zone attendue) ; None sans image sous le pointeur."""
+        if not self.loupe or self.pointeur is None:
+            return None
+        k = self.cote_sous(self.pointeur)
+        if self.images[k] is None or self.refus_difference():
+            return None
+        u, v = self.point_vue(self.pointeur, k)
+        ox, oy = COTE_LOUPE // 2 - math.floor(u), COTE_LOUPE // 2 - math.floor(v)
+        cotes = (0, 1) if self.mode == DIFFERENCE else (k,)
+        if any(self.images[c] is None for c in cotes):
+            return None
+        # ce que la fenêtre montre reste dit par `etat` : la loupe le rend ensuite
+        avant = [getattr(i, 'etat', None) for i in self.images]
+        if self.mode == DIFFERENCE:
+            tampon = self._differer(COTE_LOUPE, COTE_LOUPE, lambda c: self._affine(c, 1.0, ox, oy))[0]
+        else:
+            a = self.aides[k]
+            tampon = rendu.rendre(self.montree(k), self.ecran, self._affine(k, 1.0, ox, oy), COTE_LOUPE, COTE_LOUPE,
+                                  self.fond, a.reglages, a.ecretage, a.filtres)
+        attente = False
+        for image, etat in zip(self.images, avant, strict=True):
+            if etat is not None:
+                attente |= image.etat[0]
+                image.etat = etat
+        return tampon, attente
+
+    def _differer(self, largeur, hauteur, affine, vite=False):
+        """(tampon de la différence, vrai si l'un des côtés est calculé en réduction)."""
+        images = [self.montree(c) for c in (self.actif, 1 - self.actif)]
+        cotes = [(image, affine(c), self.aides[c].reglages, self.aides[c].filtres)
+                 for image, c in zip(images, (self.actif, 1 - self.actif), strict=True)]
+        tampon = rendu.differer(cotes, self.ecran, largeur, hauteur, self.fond, self.facteur, vite)
+        return tampon, any(getattr(i, 'approche', False) for i in images)
 
     def ecreter(self, actif):
         self._changer(ecretage=actif)
@@ -482,7 +659,7 @@ class Vue(QWidget):
     def lire(self, pos):
         """Valeur lue dans le fichier et couleur affichée sous `pos`, dans la vue survolée."""
         p = self.pixel_sous(pos)
-        if p is None:
+        if p is None or self.refus_difference():
             return None
         k = self.cote_sous(pos)
         image, s0 = self.images[k], self.volet(k)[2]
@@ -493,7 +670,7 @@ class Vue(QWidget):
         bx, by = self.pixel_ecran(pos)
         bx -= s0
         tampon = self.composer()[k]
-        if not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
+        if tampon is None or not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
         x, y = image.coordonnees_fichier(*p)
         return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef,
@@ -508,12 +685,20 @@ class Vue(QWidget):
         H = self.taille()[1]
         cle = H, tuple(self.volet(k) for k in self.cotes())
         if self._tampon is None or self._cle != cle:
-            self._cle, self._tampon = cle, []
+            if self._cle != cle:    # un mouvement après le repos redevient approchable
+                self._exact = False
+            self._cle, self._tampon = cle, [None] * len(self.cotes())
             approche = False
-            for k in self.cotes():
-                image, (_, _, s0, s1), a = self.montree(k, vite=not self._exact), self.volet(k), self.aides[k]
-                self._tampon.append(None if image is None else rendu.rendre(
-                    image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, a.reglages, a.ecretage))
+            # le côté actif d'abord : liés, c'est sur lui que se mesurent les couleurs décorrélées
+            for k in sorted(self.montres(), key=lambda c: c != self.actif):
+                image, (_, _, s0, s1), a = self.montree(k), self.volet(k), self.aides[k]
+                if self.mode == DIFFERENCE:
+                    if None not in self.images and not self.refus_difference():
+                        self._tampon[k], reduit = self._differer(s1 - s0, H + 1, self.affine, not self._exact)
+                        approche |= reduit
+                elif image is not None:
+                    self._tampon[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond,
+                                                   a.reglages, a.ecretage, a.filtres, not self._exact)
                 approche |= getattr(image, 'approche', False)
             if approche:
                 self._repos.start()
@@ -523,6 +708,11 @@ class Vue(QWidget):
             if etats != self._etats:
                 self._etats = etats
                 self.lecture_change.emit()
+            mesures = [None if m is None else (m, m.grise, m.figee, m.matrice is None)
+                       for m in (a.filtres.couleurs for a in self.aides)]
+            if mesures != self._mesures:
+                self._mesures = mesures
+                QTimer.singleShot(0, self.mesure.emit)    # hors du dessin
         return self._tampon
 
     def rect_cote(self, k):
@@ -537,12 +727,15 @@ class Vue(QWidget):
         d = self.devicePixelRatioF()
         self._frac = (t.dx() - math.floor(t.dx() + .5), t.dy() - math.floor(t.dy() + .5))
         fond = QColor(self.fond, self.fond, self.fond)
-        for k, tampon in zip(self.cotes(), self.composer(), strict=True):
+        tampons = self.composer()
+        for k in self.montres():
+            tampon = tampons[k]
             if tampon is None:
                 zone = self.rect_cote(k) if self.mode else QRectF(self.rect())
                 p.fillRect(zone, fond)
-                if self.messages[k]:
-                    dessin.dire(p, self.messages[k], zone.toRect())
+                message = self.messages[k] or self.messages[1 - k if self.mode == DIFFERENCE else k]
+                if message or self.refus_difference():
+                    dessin.dire(p, message or self.refus_difference(), zone.toRect())
                 continue
             h, w = tampon.shape
             image = QImage(tampon.data, w, h, 4 * w, QImage.Format_RGB32)
@@ -551,11 +744,48 @@ class Vue(QWidget):
         if self.mode == COTE:
             x = (self.coupe() - 1 - self._frac[0]) / d
             p.fillRect(QRectF(x, 0, 2 / d, self.height()), QColor(TRAIT))
-        for k in self.cotes():
-            if self.aides[k].grille and self.images[k] is not None:
-                _, _, s0, s1 = self.volet(k)
-                zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
+        for k in self.montres():
+            if self.images[k] is None:
+                continue
+            _, _, s0, s1 = self.volet(k)
+            zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
+            if self.aides[k].grille:
                 dessin.grille(p, *self.lignes_grille(k), zone, d, self._frac)
+            self._dessiner_regle(p, k, zone)
+        self._dessiner_loupe(p)
+
+    def _dessiner_regle(self, p, k, zone):
+        points = self.points(k)
+        if not points:
+            return
+        places = [self._place(point, k) for point in points]
+        fin = places[-1]
+        longueur = math.dist(points[0], points[-1])
+        if len(points) == 1 and self.pointeur is not None and self.pixel_sous(self.pointeur) is not None \
+                and self.cote_sous(self.pointeur) == k:    # le trait suit le pointeur jusqu'au second point
+            X, Y = self.point_image(self.pointeur, k)
+            vise = math.floor(X) + .5, math.floor(Y) + .5
+            fin, longueur = self._place(vise, k), math.dist(points[0], vise)
+        texte = textes.longueur(longueur, self.etalonnage(k)) if longueur else ''
+        dessin.regle(p, places[0], fin, texte, zone, self.devicePixelRatioF(), self._frac)
+
+    def _dessiner_loupe(self, p):
+        loupe = self.composer_loupe()
+        if loupe is None:
+            return
+        tampon, attente = loupe
+        d = self.devicePixelRatioF()
+        bx, by = self.pixel_ecran(self.pointeur)
+        x, y = bx - COTE_LOUPE // 2, by - COTE_LOUPE // 2
+        image = QImage(tampon.data, COTE_LOUPE, COTE_LOUPE, 4 * COTE_LOUPE, QImage.Format_RGB32)
+        image.setDevicePixelRatio(d)
+        place = QPointF((x - self._frac[0]) / d, (y - self._frac[1]) / d)
+        p.drawImage(place, image)
+        bord = QRectF(place.x(), place.y(), COTE_LOUPE / d, COTE_LOUPE / d)
+        p.setPen(QColor('#d0d0d0'))
+        p.drawRect(bord.adjusted(-1, -1, 0, 0))
+        if attente:
+            dessin.dire(p, textes.LECTURE, bord.toRect())
 
     def lignes_grille(self, k=None):
         """Abscisses et ordonnées des traits, en pixels physiques du tampon ; bords compris."""
@@ -594,6 +824,8 @@ class Vue(QWidget):
                 self._dernier = e.position()
                 self.deplacer(delta.x(), delta.y())
                 return
+        if self.loupe or len(self.points(self.cote_sous(e.position()))) == 1:
+            self.update()
         self._signaler()
 
     def _viser(self, pos):
@@ -615,7 +847,11 @@ class Vue(QWidget):
         self.setCursor(Qt.OpenHandCursor)
         if not self._glisse:
             self.pointeur = e.position()
-            self.basculer(e.position())
+            k = self.cote_sous(e.position())
+            if self.aides[k].regle and self.images[k] is not None:    # avec la règle, un clic pose un point
+                self.poser_point(e.position(), k)
+            else:
+                self.basculer(e.position())
 
     def wheelEvent(self, e):
         crans = e.angleDelta().y() / 120
@@ -631,6 +867,8 @@ class Vue(QWidget):
     def leaveEvent(self, _):
         self.pointeur = None
         self.survol.emit(None)
+        if self.loupe or any(len(self.points(k)) == 1 for k in self.montres()):
+            self.update()
 
     def resizeEvent(self, _):
         self._tampon = None

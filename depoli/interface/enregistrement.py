@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from depoli import copie, rendu, textes
+from depoli.filtres import AUCUN
+from depoli.interface.vue import DIFFERENCE
 from depoli.interface.widgets import Nom, bouton, discret, flottant, titre
 from depoli.lecture import zones
 from depoli.lecture.erreurs import Annule
@@ -49,7 +51,7 @@ def _bouton(texte, action):
 class Dialogue(QDialog):
     """Ce qui sera écrit, et où. `image`, `pose`, `reglages` : l'état au moment de l'ouverture."""
 
-    def __init__(self, parent, image, pose, reglages):
+    def __init__(self, parent, image, pose, reglages, outils=False):
         super().__init__(parent)
         self.image, self.pose, self.reglages = image, pose, reglages
         self.destination = copie.proposer(image.chemin)
@@ -64,6 +66,9 @@ class Dialogue(QDialog):
         self.resume.setWordWrap(True)
         boite.addWidget(titre(textes.COPIE))
         boite.addWidget(self.resume)
+        if outils:
+            self.outils = discret(textes.COPIE_OUTILS)
+            boite.addWidget(self.outils)
         if getattr(image, 'calculee', False):
             self.calcule = discret(textes.COPIE_RTI.format(textes.RENDUS[image.cle[1]].lower()))
             boite.addWidget(self.calcule)
@@ -278,7 +283,8 @@ class Enregistrement(QObject):
             self.dialogue = Dialogue(self.fenetre, self._image(), DROIT, rendu.NEUTRE)
         else:
             image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
-            self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages)
+            outils = self.vue.mode == DIFFERENCE or self.vue.aides[self.vue.actif].filtres != AUCUN
+            self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages, outils)
         self.dialogue.accepted.connect(self._lancer)
         self.dialogue.open()
 

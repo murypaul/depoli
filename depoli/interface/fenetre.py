@@ -4,12 +4,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSettings, QSize, Qt
 from PySide6.QtGui import QIcon, QKeyEvent
-from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMenu, QVBoxLayout, QWidget
 
 from depoli import rendu, textes
 from depoli.interface import bureau, clavier, menus
 from depoli.interface.accueil import Accueil, Depot
 from depoli.interface.aide import Aide, APropos
+from depoli.interface.analyse import mentions_analyse
 from depoli.interface.barres import BarreEtat, BarreHaut, BarreOutils
 from depoli.interface.comparaison import Rideau
 from depoli.interface.enregistrement import Enregistrement
@@ -47,7 +48,7 @@ class Fenetre(QWidget):
         self._avant_plein = Qt.WindowNoState
         self.preferences = QSettings('depoli', 'depoli')
         self.infos_ouvertes = False
-        self._rendus = []
+        self._rendus = [], []
 
         self._construire(budget, lire)
         fond = FOND_SOMBRE if self.preferences.value('fond_sombre', False, bool) else FOND_MOYEN
@@ -71,6 +72,7 @@ class Fenetre(QWidget):
         self.vue.menu.connect(self.ouvrir_menu)
         self.vue.actif_change.connect(self._actif_change)
         self.vue.lecture_change.connect(self._renseigner, Qt.QueuedConnection)
+        self.vue.mesure.connect(self._mesure_faite)
 
         self.haut = BarreHaut(self)
         self.flottants = Flottants(self, self.vue)
@@ -197,6 +199,10 @@ class Fenetre(QWidget):
         self.navigation.garder = not self.navigation.garder
         self._etat_outils()
 
+    def basculer_analyse(self):
+        self.flottants.analyse_ouverte = not self.flottants.analyse_ouverte
+        self._etat_outils()
+
     def basculer_infos(self):
         self.infos_ouvertes = not self.infos_ouvertes
         self._vide(self.navigation.courant is None)
@@ -228,7 +234,7 @@ class Fenetre(QWidget):
     def _etat_outils(self):
         """Boutons, curseurs et éléments flottants d'après l'état de la vue."""
         v = self.vue
-        self.bas.montrer(v, self.navigation.garder)
+        self.bas.montrer(v, self.navigation.garder, self.flottants.analyse_ouverte)
         self.haut.b_infos.setChecked(self.infos_ouvertes)
         self.infos.ecretees.setChecked(v.ecretage)
         self.haut.montrer(v.mode, v.lie)
@@ -280,11 +286,16 @@ class Fenetre(QWidget):
             self.vue.actualiser()
         self._renseigner()
 
+    def _mesure_faite(self):
+        self._etat_outils()
+        self._renseigner()
+
     def _zoom_change(self):
         v = self.vue
         self.bas.montrer_zoom(v)
         self._etat_outils()
-        rendus = [v.aides[k].rendu_rti for k in v.cotes_rti()]    # les mentions les disent
+        # les mentions disent les rendus RTI et les outils d'analyse
+        rendus = [v.aides[k].rendu_rti for k in v.cotes_rti()], mentions_analyse(v)
         if rendus != self._rendus:
             self._rendus = rendus
             self._renseigner()
@@ -331,6 +342,8 @@ class Fenetre(QWidget):
 
     def changeEvent(self, e):
         super().changeEvent(e)
+        if e.type() == QEvent.ActivationChange and hasattr(self, 'vue') and not self.isActiveWindow():
+            self.vue.louper(False)    # le relâchement de la touche ira ailleurs
         if e.type() == QEvent.WindowStateChange and hasattr(self, 'vue'):
             self._vide(self.navigation.courant is None)
 
@@ -341,6 +354,7 @@ class Fenetre(QWidget):
 
     # menus, aide, clavier
     def _montrer_menu(self, menu, ou):
+        self.vue.louper(False)
         if self.dernier_menu is not None:
             self.dernier_menu.deleteLater()
         self.dernier_menu = menu
@@ -379,9 +393,14 @@ class Fenetre(QWidget):
 
     def eventFilter(self, objet, e):
         """Filtre de l'application : les touches de la fenêtre, quel que soit le widget qui a le clavier."""
+        if e.type() == QEvent.KeyRelease and isinstance(e, QKeyEvent) and e.key() == Qt.Key_L and not e.isAutoRepeat():
+            self.vue.louper(False)    # où que soit le clavier
+            return False
         if not (e.type() == QEvent.KeyPress and isinstance(e, QKeyEvent) and isinstance(objet, QWidget)
                 and objet.window() is self and not isinstance(objet, QMenu)):
             return False
+        if isinstance(objet, QLineEdit) and e.key() != Qt.Key_Escape:
+            return False    # la saisie garde ses touches
         regle = isinstance(objet, Curseur | Rideau | Disque)
         if regle and e.key() in FLECHES and not e.modifiers() & Qt.ShiftModifier:
             return False    # les flèches règlent le curseur qui a le clavier

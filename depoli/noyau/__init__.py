@@ -1,5 +1,6 @@
 """Noyau C : chargement de la bibliothèque et appels."""
 import ctypes
+import math
 import os
 from pathlib import Path
 
@@ -8,11 +9,12 @@ import numpy as np
 SOURCES = sorted(Path(__file__).parent.glob('*.c'))
 EN_TETES = sorted(Path(__file__).parent.glob('*.h'))
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 4
+ABI = 5
 FILS = max(1, (os.cpu_count() or 1) * 3 // 4)
 COMMANDE = 'python -m depoli.compiler'
 
 _lib = None
+_reserves = {}
 
 
 class NoyauAbsent(RuntimeError):
@@ -29,7 +31,10 @@ def bibliotheque():
         except (OSError, AttributeError) as e:
             raise NoyauAbsent(f'Noyau C absent ou périmé. Compiler : {COMMANDE}') from e
         p, n, i, d, u = ctypes.c_void_p, ctypes.c_long, ctypes.c_int, ctypes.c_double, ctypes.c_uint32
-        lib.depoli_rendu.argtypes = [p, i, i, i, n, n, p, n, p, n, n, p, d, d, p, p, u, p, p, p, p, i]
+        lib.depoli_rendu.argtypes = [p, i, i, i, n, n, p, n, p, n, n, p, d, d, p, p, u, p, p, p, p, p, p, i]
+        lib.depoli_colorer.argtypes = [p, n, p, i]
+        lib.depoli_contraste_local.argtypes = [p, n, n, n, ctypes.c_float, p, p, p, p, u, i]
+        lib.depoli_quantifier.argtypes = [p, p, ctypes.c_float, p, n, n, n, u, i]
         lib.depoli_analyse.argtypes = [p, i, i, n, n, p, p, i]
         lib.depoli_reduire.argtypes = [p, n, n, p, i]
         lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
@@ -39,7 +44,8 @@ def bibliotheque():
         lib.depoli_reduire_plans.argtypes = [p, i, n, n, p, i]
         lib.depoli_eclairer.argtypes = [p, i, n, n, n, n, n, n, p, p, p, p, p, p, i, ctypes.c_float, p, p, i]
         for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer,
-                  lib.depoli_copier, lib.depoli_repartir, lib.depoli_reduire_plans, lib.depoli_eclairer):
+                  lib.depoli_copier, lib.depoli_repartir, lib.depoli_reduire_plans, lib.depoli_eclairer,
+                  lib.depoli_colorer, lib.depoli_contraste_local, lib.depoli_quantifier):
             f.restype = None
         _lib = lib
     return _lib
@@ -123,21 +129,59 @@ def eclairer(plans, zone, g, c0, m=None, base=None, k=None, k0=None, mode=0, for
 
 
 def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=None, kl=None, fils=FILS,
-          coin=(0, 0)):
+          coin=(0, 0), flottants=None):
     """Remplit dst (h, w) en 0xffRRGGBB. a : écran vers pixels de px ; etendue : (largeur, hauteur) de l'image.
 
     coin : (x0, y0) si px est la zone de l'image qui commence là ; a et etendue restent ceux de l'image. Le
     calcul est le même au bit près ; la zone doit contenir tous les pixels que la fenêtre touche.
     olc : None pour le chemin neutre (ol indexé par la lumière), sinon chemin réglé (tables indexées par sa racine).
+    flottants : (olf, olfc) pour le chemin flottant ; dst est alors (h, w, 4) en float32.
     """
     H, W, nc = px.shape
-    h, w = dst.shape
+    h, w = dst.shape[:2]
     a = np.ascontiguousarray(a, np.float64)
     m = np.ascontiguousarray(m, np.float32)
+    tables = neg, olc, kl, *(flottants or (None, None))
     fond_lin = np.ascontiguousarray(fond_lin, np.float32)
     # W sert de pas entre les lignes : le pointeur est reculé pour que (x0, y0) tombe sur le début de px
     base = px.ctypes.data - (coin[1] * W + coin[0]) * nc * px.dtype.itemsize
     bibliotheque().depoli_rendu(base, px.dtype == np.uint16, nc, premul, W, H + coin[1], il.ctypes.data,
                                 il.shape[1], dst.ctypes.data, w, h, a.ctypes.data, etendue[0], etendue[1],
                                 m.ctypes.data, ol.ctypes.data, fond, fond_lin.ctypes.data,
-                                *(None if t is None else t.ctypes.data for t in (neg, olc, kl)), fils)
+                                *(None if t is None else t.ctypes.data for t in tables), fils)
+
+
+def colorer(codes, matrice, fils=FILS):
+    """matrice (3, 4) appliquée en place aux codes (h, w, 4) des pixels de l'image."""
+    bibliotheque().depoli_colorer(codes.ctypes.data, codes.shape[0] * codes.shape[1], matrice.ctypes.data, fils)
+
+
+def reserve(role, forme, dtype):
+    """Tableau de travail réutilisé d'un dessin à l'autre (fil de l'interface seulement) : son contenu ne vaut que
+    jusqu'à la demande suivante du même rôle."""
+    octets = math.prod(forme) * np.dtype(dtype).itemsize
+    brut = _reserves.get(role)
+    if brut is None or brut.nbytes < octets:
+        brut = _reserves[role] = np.empty(octets, np.uint8)
+    return brut[:octets].view(dtype).reshape(forme)
+
+
+def contraste_local(codes, rayon, dose, matrice=None, fond=None, fils=FILS):
+    """Contraste local sur les codes (h, w, 4), après `matrice` (3, 4) s'il y en a une. Rend la fenêtre sans la
+    marge `rayon` : en 0xffRRGGBB si `fond` est donné, sinon la vue des codes, modifiés en place."""
+    H, W = codes.shape[:2]
+    y, dedans = reserve('luminance', (H, W), np.uint16), reserve('dedans', (H, W), np.uint8)
+    d = None if fond is None else np.empty((H - 2 * rayon, W - 2 * rayon), np.uint32)
+    bibliotheque().depoli_contraste_local(codes.ctypes.data, W, H, rayon, dose,
+                                          None if matrice is None else matrice.ctypes.data, y.ctypes.data,
+                                          dedans.ctypes.data, None if d is None else d.ctypes.data, fond or 0, fils)
+    return codes[rayon:H - rayon, rayon:W - rayon] if d is None else d
+
+
+def quantifier(codes, fond, autre=None, facteur=1.0, fils=FILS):
+    """Codes (h, w, 4) en 0xffRRGGBB (h, w) ; avec `autre`, de même disposition : la différence, amplifiée."""
+    h, w = codes.shape[:2]
+    d = np.empty((h, w), np.uint32)
+    bibliotheque().depoli_quantifier(codes.ctypes.data, None if autre is None else autre.ctypes.data, facteur,
+                                     d.ctypes.data, w, h, codes.strides[0] // 16, fond, fils)
+    return d

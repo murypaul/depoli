@@ -8,10 +8,10 @@ import fabrique
 import numpy as np
 import pytest
 from conftest import RACINE, attendre
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QApplication
 
-from depoli import noyau, rendu
+from depoli import filtres, noyau, rendu
 from depoli.lecture import analyse, fichier, rti
 from depoli.orientation import DROITE
 from outils import touche
@@ -184,3 +184,43 @@ def test_duree_d_une_lumiere_tiree(fenetre, genre):
             ms = _mediane(pas)
             print(f'RTI {genre} {mode} zoom {z or "entière"} : {ms:.1f} ms')
             assert ms < 16, (mode, z)
+
+
+@pytest.mark.parametrize('outils', ['decorrelees', 'local', 'canal', 'decorrelees+local', 'canal+local', 'difference'])
+@pytest.mark.parametrize('tourne', [False, True])
+def test_duree_des_outils_d_analyse(gros, outils, tourne):
+    """E9.7 : fenêtre 1920 x 1080, image 16 bits ; la différence compare l'image à elle-même.
+
+    Le seuil porte sur le rendu pendant un mouvement ; la durée du rendu exact de l'arrêt est seulement dite."""
+    image, ecran = fichier.charger(gros), rendu.Ecran(fabrique.profil('ecran'))
+    mesure = filtres.Mesure() if 'decorrelees' in outils else None
+    f = filtres.Filtres(couleurs=mesure, local=60 if 'local' in outils else 0, canal=1 if 'canal' in outils else None)
+    durees = {}
+    for z in (1, 4, .51, .27):
+        k = 1 / z
+        a = [0, k, 3000 - k * 540, -k, 0, 2000 + k * 960] if tourne else [k, 0, 3000 - k * 960, 0, k, 2000 - k * 540]
+        if outils == 'difference':
+            def calcul(vite=True, a=a):
+                cote = image, a, rendu.NEUTRE, filtres.AUCUN
+                rendu.differer((cote, cote), ecran, 1921, 1081, 119, 8, vite)
+        else:
+            def calcul(vite=True, a=a):
+                rendu.rendre(image, ecran, a, 1921, 1081, 119, filtres=f, vite=vite)
+        calcul(False)    # les statistiques des couleurs décorrélées se mesurent sur le rendu exact
+        durees[z] = _mediane(calcul)
+        arret = _mediane(lambda calcul=calcul: calcul(False))
+        cas = f'{outils}, zoom {z}{", tourné" if tourne else ""}'
+        print(f'{cas} : {durees[z]:.1f} ms ; exact à l\'arrêt {arret:.1f} ms')
+    assert max(durees.values()) < 16, durees
+
+
+def test_duree_de_la_loupe(fenetre, gros):
+    w = fenetre(gros, taille=(1920, 1080))
+    w.vue.contraster(60)
+    w.vue.decorreler(True)
+    w.vue.composer()
+    w.vue.pointeur = QPointF(900, 500)
+    w.vue.louper(True)
+    ms = _mediane(w.vue.composer_loupe)
+    print(f'loupe avec contraste local et couleurs décorrélées : {ms:.1f} ms')
+    assert ms < 16

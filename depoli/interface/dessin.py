@@ -1,5 +1,5 @@
-"""Ce qui se trace par-dessus les pixels : grille et message."""
-from PySide6.QtCore import QLineF, Qt
+"""Ce qui se trace par-dessus les pixels : grille, règle et message."""
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
 
@@ -19,6 +19,35 @@ def grille(p, xs, ys, zone, facteur, decalage):
         plume.setCapStyle(Qt.FlatCap)
         p.setPen(plume)
         p.drawLines(traits)
+    p.restore()
+
+
+def regle(p, debut, fin, texte, zone, facteur, decalage):
+    """Trait de `debut` à `fin`, en pixels physiques, et sa longueur au milieu."""
+    p.save()
+    p.scale(1 / facteur, 1 / facteur)
+    p.translate(-decalage[0], -decalage[1])
+    p.setClipRect(zone)
+    p.setRenderHint(QPainter.Antialiasing)
+    a, b = QPointF(*debut), QPointF(*fin)
+    for couleur, largeur, rayon in ((QColor(0, 0, 0, 160), 3, 5), (QColor(255, 255, 255, 230), 1, 5)):
+        plume = QPen(couleur, largeur * facteur)
+        p.setPen(plume)
+        p.drawLine(a, b)
+        for point in (a, b):
+            p.drawEllipse(point, rayon * facteur, rayon * facteur)
+    if texte:
+        police = p.font()
+        police.setPixelSize(round(13 * facteur))
+        p.setFont(police)
+        milieu = (a + b) / 2
+        boite = p.boundingRect(QRectF(milieu.x(), milieu.y(), 0, 0), Qt.AlignCenter | Qt.TextDontClip, texte)
+        boite = boite.translated(0, -boite.height()).adjusted(-6 * facteur, -2 * facteur, 6 * facteur, 2 * facteur)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor('#262626'))
+        p.drawRoundedRect(boite, 5 * facteur, 5 * facteur)
+        p.setPen(QColor('#ededed'))
+        p.drawText(boite, Qt.AlignCenter, texte)
     p.restore()
 
 

@@ -3,6 +3,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from depoli import textes
+from depoli.interface.analyse import Panneau, mentions_analyse
 from depoli.interface.comparaison import Etiquette, Rideau
 from depoli.interface.enregistrement import Avis
 from depoli.interface.lumiere import Lampe
@@ -12,8 +13,8 @@ from depoli.lecture.dossier import nom
 
 
 class Flottants(QObject):
-    """Pastille « Affichage modifié », nombres de la grille, lumière d'un RTI, étiquettes et ligne de la
-    comparaison, flèches précédente et suivante, avis d'enregistrement.
+    """Pastille « Affichage modifié », nombres de la grille, lumière d'un RTI, panneau Analyse, étiquettes et ligne
+    de la comparaison, flèches précédente et suivante, avis d'enregistrement, mentions en plein écran.
 
     L'ordre de création fixe l'empilement et l'ordre de tabulation."""
 
@@ -37,14 +38,20 @@ class Flottants(QObject):
         self.avis = Avis(vue, lambda: fenetre.copies.ecriture.annuler())
         self._creer_grille()
         self.lampe = Lampe(vue)
+        self.analyse = Panneau(vue)
+        self.analyse_ouverte = False
+        # les fausses couleurs restent dites quand la barre d'état est cachée
+        self.mention = discret()
+        self.mention.setParent(vue)
+        self.mention.setObjectName('mention')
         # sous le message d'un fichier qui ne s'affiche pas
         self.b_rapide = bouton(textes.COPIE_MENU, lambda: fenetre.copies.ouvrir(), nom='plein_texte')
         self.b_rapide.setParent(vue)
         self.b_rapide.setCursor(Qt.ArrowCursor)
-        for w in (self.puce, self.pas, self.lampe, self.b_rapide):
+        for w in (self.puce, self.pas, self.lampe, self.analyse, self.mention, self.b_rapide):
             flottant(w)
             w.hide()
-        for w in (vue, self.puce, self.pas, self.avis, self.lampe):
+        for w in (vue, self.puce, self.pas, self.avis, self.lampe, self.analyse):
             w.installEventFilter(self)
 
     def _creer_pastille(self):
@@ -92,6 +99,12 @@ class Flottants(QObject):
         if eclaire:
             self.lampe.montrer(v)
         self.lampe.setVisible(eclaire and not plein)
+        if self.analyse_ouverte:
+            self.analyse.montrer()
+        self.analyse.setVisible(self.analyse_ouverte and v.ref is not None and not plein)
+        mentions = '   '.join(mentions_analyse(v))
+        self.mention.setText(mentions)
+        self.mention.setVisible(bool(mentions) and plein)
         self.pas.setVisible(v.ref is not None and v.grille and not plein)
         self.b_rapide.setVisible(v.hors[v.actif] is not None and self.fenetre.copies.possible())
 
@@ -107,6 +120,14 @@ class Flottants(QObject):
         self.b_rapide.move(round(cote.x() + (cote.width() - self.b_rapide.width()) / 2), v.height() // 2 + 62)
         self.lampe.adjustSize()
         self.lampe.move(v.width() - self.lampe.width() - 12, 12)
+        self.analyse.adjustSize()
+        dessous = self.lampe.y() + self.lampe.height() + 8 if self.lampe.isVisibleTo(v) else 12
+        a_droite = v.width() - self.analyse.width() - 12
+        if dessous + self.analyse.height() > v.height() and dessous > 12:    # à côté de la lumière
+            a_droite, dessous = self.lampe.x() - self.analyse.width() - 8, 12
+        self.analyse.move(a_droite, dessous)
+        self.mention.adjustSize()
+        self.mention.move(12, 12)
         self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
         for k, e in enumerate(self.etiquettes):
             chemin = self.fenetre.navigation.chemins[k]

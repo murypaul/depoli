@@ -2,11 +2,13 @@
    Chemin neutre : code du fichier -> lumière linéaire (il, par canal) -> matrice écran (m) -> courbe d'écran (ol).
    Chemin réglé : réduction de surface, puis négatif (neg), gris et exposition (tous deux repliés dans m), matrice
    écran, courbe d'écran, contraste sur le code d'écran (olc). Rotation et retournements ne sont que dans le
-   passage écran -> image a. Le fond n'est jamais réglé. */
+   passage écran -> image a. Le fond n'est jamais réglé.
+   Chemin flottant (outils d'analyse) : le chemin réglé, mais les codes d'écran sortent en 4 flottants par pixel
+   (R, V, B, puis 1 dans l'image ou 0 sur le fond), pris dans olf au lieu de ol. */
 #include <emmintrin.h>
 #include "commun.h"
 
-#define ABI 4
+#define ABI 5
 
 int depoli_abi(void) { return ABI; }
 
@@ -20,6 +22,7 @@ typedef struct {
     const float *neg;   /* NULL, ou négatif de la lumière linéaire, indexé par sa racine */
     const uint8_t *olc; /* NULL (chemin neutre), ou courbe d'écran puis contraste */
     const float *kl;    /* NULL, ou contraste de lumière à lumière, pour les pixels translucides */
+    const float *olf, *olfc;    /* chemin flottant : ol et olc en codes flottants */
 } Vue;
 
 /* indice de table par la racine carrée : pas fins dans les ombres, où les courbes d'écran sont raides.
@@ -44,40 +47,65 @@ INLINE uint32_t sortie(const Vue *u, const float *v, const int alpha)
     return px;
 }
 
-INLINE uint32_t sortie_ton(const Vue *u, float *v, const int alpha)
+/* Chemin réglé : indices des trois tables de sortie. Rend 0 si le pixel est transparent, 2 s'il est composé sur
+   le fond (courbe d'écran sans contraste), 1 sinon. */
+INLINE int ton_indices(const Vue *u, float *v, const int alpha, int *i)
 {
     float a = 1.f;
     if (alpha) {
         a = v[3];
-        if (a <= 0) return u->fond;
+        if (a <= 0) return 0;
         float r = 1.f / a;
         v[0] *= r; v[1] *= r; v[2] *= r;
     }
     if (u->neg) {
-        int i[4];
-        racines(_mm_setr_ps(v[0], v[1], v[2], 0), i);
-        for (int c = 0; c < 3; c++) v[c] = u->neg[i[c]];
+        int j[4];
+        racines(_mm_setr_ps(v[0], v[1], v[2], 0), j);
+        for (int c = 0; c < 3; c++) v[c] = u->neg[j[c]];
     }
     const float *m = u->m;    /* m v, une ligne par voie */
     __m128 x = _mm_mul_ps(_mm_setr_ps(m[0], m[3], m[6], 0), _mm_set1_ps(v[0]));
     x = _mm_add_ps(x, _mm_mul_ps(_mm_setr_ps(m[1], m[4], m[7], 0), _mm_set1_ps(v[1])));
     x = _mm_add_ps(x, _mm_mul_ps(_mm_setr_ps(m[2], m[5], m[8], 0), _mm_set1_ps(v[2])));
-    const uint8_t *t = u->olc;
+    int etat = 1;
     if (alpha && a < .99999f) {   /* contraste sur l'image, puis pose sur le fond */
         const __m128 zero = _mm_setzero_ps(), un = _mm_set1_ps(1.f);
         x = _mm_min_ps(_mm_max_ps(x, zero), un);
         if (u->kl) {
-            int i[4];
-            racines(x, i);
-            x = _mm_setr_ps(u->kl[i[0]], u->kl[65536 + i[1]], u->kl[131072 + i[2]], 0);
+            int j[4];
+            racines(x, j);
+            x = _mm_setr_ps(u->kl[j[0]], u->kl[65536 + j[1]], u->kl[131072 + j[2]], 0);
         }
         const __m128 fond = _mm_setr_ps(u->fond_lin[0], u->fond_lin[1], u->fond_lin[2], 0);
         x = _mm_add_ps(_mm_mul_ps(_mm_set1_ps(a), x), _mm_mul_ps(_mm_set1_ps(1.f - a), fond));
-        t = u->ol;
+        etat = 2;
     }
-    int i[4];
     racines(x, i);
+    return etat;
+}
+
+INLINE uint32_t sortie_ton(const Vue *u, float *v, const int alpha)
+{
+    int i[4];
+    const int etat = ton_indices(u, v, alpha, i);
+    if (!etat) return u->fond;
+    const uint8_t *t = etat == 2 ? u->ol : u->olc;
     return 0xff000000u | (uint32_t)t[i[0]] << 16 | (uint32_t)t[65536 + i[1]] << 8 | t[131072 + i[2]];
+}
+
+/* Pose un pixel dans la ligne o. ton : 0 neutre, 1 réglé, 2 flottant. v NULL : le fond. */
+INLINE void poser(const Vue *u, uint32_t *o, long x, float *v, const int alpha, const int ton)
+{
+    if (ton < 2) {
+        o[x] = !v ? u->fond : ton ? sortie_ton(u, v, alpha) : sortie(u, v, alpha);
+        return;
+    }
+    float *d = (float *)o + 4 * x;
+    int i[4];
+    const int etat = v ? ton_indices(u, v, alpha, i) : 0;
+    if (!etat) { d[0] = d[1] = d[2] = d[3] = 0; return; }
+    const float *t = etat == 2 ? u->olf : u->olfc;
+    d[0] = t[i[0]]; d[1] = t[65536 + i[1]]; d[2] = t[131072 + i[2]]; d[3] = 1;
 }
 
 /* Empreinte d'un pixel d'écran le long d'un axe de l'image, quand elle couvre trois cases au plus.
@@ -112,7 +140,7 @@ INLINE void ligne_reduite(const Source *s, const Vue *u, uint32_t *o, long debut
     for (long x = debut; x < w; x++) {
         const Axe *h = droit ? colonnes + x : ligne_ecran;    /* le long des colonnes de l'image */
         const Axe *b = droit ? ligne_ecran : colonnes + x;    /* le long des lignes de l'image */
-        if (!h->n || !b->n) { o[x] = u->fond; continue; }
+        if (!h->n || !b->n) { poser(u, o, x, NULL, alpha, ton); continue; }
         float v[4], r[4] = {0, 0, 0, 0}, t = 0;
         for (int j = 0; j < b->n; j++) {
             const long rang = (b->i0 + j) * s->W + h->i0;
@@ -125,7 +153,7 @@ INLINE void ligne_reduite(const Source *s, const Vue *u, uint32_t *o, long debut
         }
         t = 1.f / t;
         for (int c = 0; c < nv; c++) v[c] = r[c] * t;
-        o[x] = ton ? sortie_ton(u, v, alpha) : sortie(u, v, alpha);
+        poser(u, o, x, v, alpha, ton);
     }
 }
 
@@ -140,7 +168,7 @@ INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long debut
         double X = a[0] * (x + .5) + a[1] * (y + .5) + a[2];
         double Y = a[3] * (x + .5) + a[4] * (y + .5) + a[5];
         float v[4];
-        if (X < 0 || Y < 0 || X >= u->ew || Y >= u->eh) { o[x] = u->fond; continue; }
+        if (X < 0 || Y < 0 || X >= u->ew || Y >= u->eh) { poser(u, o, x, NULL, alpha, ton); continue; }
         if (ex <= 1.0001 && ey <= 1.0001) {
             lit(s, (long)Y * W + (long)X, t16, nc, v);
         } else {
@@ -164,17 +192,41 @@ INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long debut
             t = 1.f / t;
             for (int c = 0; c < nv; c++) v[c] = r[c] * t;
         }
-        o[x] = ton ? sortie_ton(u, v, alpha) : sortie(u, v, alpha);
+        poser(u, o, x, v, alpha, ton);
     }
+}
+
+/* Les mêmes boucles en sortie flottante, dans leur propre fonction : le code du chemin ordinaire ne change pas. */
+static __attribute__((noinline)) void rendu_flottant(const Source *s, const Vue *u, uint32_t *d, long w, long h,
+                                                     const Axe *t, const int droit, const long pave, int t16, int nc,
+                                                     int fils)
+{
+#pragma omp parallel for schedule(dynamic, 1) num_threads(fils)
+    for (long haut = 0; haut < h; haut += 16)
+        for (long x = 0; x < w; x += pave)
+            for (long y = haut; y < h && y < haut + 16; y++) {
+                uint32_t *o = d + 4 * w * y;
+                const long fin = x + pave < w ? x + pave : w;
+                if (t) {
+#define F(T, C) ligne_reduite(s, u, o, x, fin, t, t + w + y, droit, T, C, 2)
+                    SELON_FORMAT(F)
+#undef F
+                } else {
+#define F(T, C) ligne(s, u, o, y, x, fin, T, C, 2)
+                    SELON_FORMAT(F)
+#undef F
+                }
+            }
 }
 
 void depoli_rendu(const void *px, int t16, int nc, int premul, long W, long H, const float *il, long n,
                   uint32_t *d, long w, long h, const double *a, double ew, double eh,
                   const float *m, const uint8_t *ol, uint32_t fond, const float *fond_lin,
-                  const float *neg, const uint8_t *olc, const float *kl, int fils)
+                  const float *neg, const uint8_t *olc, const float *kl, const float *olf, const float *olfc,
+                  int fils)
 {
     const Source s = source(px, W, H, il, n, premul);
-    const Vue u = {a, ew, eh, m, ol, fond, fond_lin, neg, olc, kl};
+    const Vue u = {a, ew, eh, m, ol, fond, fond_lin, neg, olc, kl, olf, olfc};
     /* Après un quart de tour, une ligne d'écran traverse les lignes de l'image : par pavés, les lignes de cache
        lues pour une ligne servent aux suivantes. */
     const long pave = a[0] == 0 ? 64 : w;
@@ -184,6 +236,11 @@ void depoli_rendu(const void *px, int t16, int nc, int premul, long W, long H, c
     if ((ex > 1.0001 || ey > 1.0001) && ex <= 2.0001 && ey <= 2.0001 && (t = malloc((w + h) * sizeof *t))) {
         axes(t, w, droit ? a[0] : a[3], droit ? a[2] : a[5], droit ? ew : eh);
         axes(t + w, h, droit ? a[4] : a[1], droit ? a[5] : a[2], droit ? eh : ew);
+    }
+    if (olf) {
+        rendu_flottant(&s, &u, d, w, h, t, droit, pave, t16, nc, fils);
+        free(t);
+        return;
     }
 #pragma omp parallel for schedule(dynamic, 1) num_threads(fils)
     for (long haut = 0; haut < h; haut += 16)

@@ -17,6 +17,12 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 - La valeur sous le pointeur est lue dans le fichier, en 8 ou 16 bits.
 - Exposition, contraste, négatif, rotation et grille n'agissent que sur l'affichage.
 - Deux images se comparent côte à côte ou avec un rideau.
+- Couleurs décorrélées, mesurées sur la partie visible, en fausses couleurs.
+- Contraste local avec dosage, sur un voisinage de 65 pixels d'écran.
+- Canal rouge, vert ou bleu du fichier, en gris.
+- Loupe à 100 % sous le pointeur, L maintenue.
+- Règle en pixels du fichier, ou en mm après étalonnage sur une longueur connue.
+- En comparaison : bascule au même endroit et différence amplifiée.
 
 L'image affichée, réglages compris, peut s'enregistrer dans un nouveau fichier TIFF.
 
@@ -57,6 +63,8 @@ Les versions précédentes restent sur le disque. L'installateur les liste.
 | Image suivante, précédente | Droite, Gauche |
 | Zoom, déplacement | molette ; glisser |
 | Comparer | C |
+| Analyse | A |
+| Loupe | L maintenue |
 | Infos | I |
 | Raccourcis (liste complète) | F1 |
 

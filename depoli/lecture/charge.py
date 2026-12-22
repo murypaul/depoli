@@ -33,6 +33,11 @@ def niveau_utile(a):
     return int(math.log2(pas) + 1e-9) if pas >= 2 - 1e-9 else 0
 
 
+def allege(a, vite, lourd):
+    """Niveaux à descendre en plus : un pendant un mouvement, pour un calcul lourd sur une image réduite."""
+    return int(vite and lourd and math.hypot(a[0], a[3]) > 1.0001)
+
+
 @dataclass(eq=False)
 class Charge:
     """Image décodée, prête à être rendue."""
@@ -43,6 +48,7 @@ class Charge:
     profil: couleur.Profil = couleur.SRGB
     sans_profil: bool = False
     approchee: bool = False
+    approche = False                # vrai quand la dernière source est plus grossière que demandé (mouvement)
     premul: bool = False
     signature: tuple = ()           # (date, taille) du fichier lu
     affichage: np.ndarray = None    # valeurs, sauf conversion lcms
@@ -93,11 +99,17 @@ class Charge:
         decalage = self.bits_tableau - self.bits
         return [int(v) >> decalage for v in self.valeurs[j, i]]
 
-    def source(self, a, largeur, hauteur, marquer=False):
-        """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image."""
+    def source(self, a, largeur, hauteur, marquer=False, vite=False, lourd=False):
+        """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image.
+
+        vite : l'image bouge, une approximation est admise ; `approche` dit alors si c'en est une.
+        lourd : le calcul qui suit a des outils d'analyse ou une différence.
+        """
         if self.apercu:
             return Source(self.affichage, self.il, self.premul, *self.apercu)
-        n = min(niveau_utile(a), len(self.niveaux) - 1)
+        juste = min(niveau_utile(a), len(self.niveaux) - 1)
+        n = min(juste + allege(a, vite, lourd), len(self.niveaux) - 1)
+        self.approche = n > juste
         il, premul = (self.il, self.premul) if n == 0 else (couleur.TABLE_NIVEAUX, True)
         return Source(self.niveaux[n], il, premul, 1 << n, 1 << n,
                       marques=self.marques[n] if marquer and self.marques else None)

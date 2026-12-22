@@ -18,7 +18,7 @@ import numpy as np
 
 from depoli import couleur, noyau
 from depoli.lecture import memoire
-from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, niveau_utile
+from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, allege, niveau_utile
 
 NATUREL, RELIEF, REFLETS = 'naturel', 'relief', 'reflets'
 RENDUS = (NATUREL, REFLETS, RELIEF)
@@ -181,8 +181,8 @@ class Rti:
         with self._verrou:
             return len(self._exacts.get(cle, ())) > profondeur
 
-    def eclairer(self, lumiere=(0.0, 0.0), rendu=NATUREL, force=FORCE, vite=False):
-        return Eclairage(self, (float(lumiere[0]), float(lumiere[1])), rendu, force, vite)
+    def eclairer(self, lumiere=(0.0, 0.0), rendu=NATUREL, force=FORCE):
+        return Eclairage(self, (float(lumiere[0]), float(lumiere[1])), rendu, force)
 
 
 class Eclairage:
@@ -197,30 +197,32 @@ class Eclairage:
     pages = 1
     bits = bits_tableau = 8
 
-    def __init__(self, rti, lumiere, rendu, force, vite):
-        self.rti, self.vite = rti, vite
+    def __init__(self, rti, lumiere, rendu, force):
+        self.rti = rti
         self.cle = lumiere, rendu, force if rendu == REFLETS else 0.0
         self.chemin, self.largeur, self.hauteur = rti.chemin, rti.largeur, rti.hauteur
         self.signature = rti.signature
-        self.approche = False    # vrai quand la dernière source vient des coefficients réduits
+        self.approche = False    # vrai quand la dernière source est une approximation
 
-    def source(self, a, largeur, hauteur, marquer=False):
+    def source(self, a, largeur, hauteur, marquer=False, vite=False, lourd=False):
         """Pixels calculés pour la fenêtre, à la manière de Charge.source."""
-        rti, n = self.rti, niveau_utile(a)
+        rti, leger = self.rti, allege(a, vite, lourd)
+        n = niveau_utile(a) + leger
         self.approche = False
-        if n and (not self.vite or rti.connu(self.cle, n)):
+        if n and (not vite or rti.connu(self.cle, n)):
             niveaux = rti.exact(self.cle, n)
             n = min(n, len(niveaux) - 1)
+            self.approche = bool(leger)
             il, premul = ((couleur.table_fichier(couleur.SRGB.courbes, 8), False) if n == 0
                           else (couleur.TABLE_NIVEAUX, True))
             return Source(niveaux[n], il, premul, 1 << n, 1 << n)
         # En mouvement seulement, un niveau plus grossier quand le calcul juste approcherait 16 ms : entre 50 et 100 %
         # à beaucoup de plans, en reflets ou en relief, ou reflets à 27 plans sur une grande réduction.
         pas, reflets = math.hypot(a[0], a[3]), self.cle[1] == REFLETS
-        grossier = self.vite and len(rti.niveaux) > 1 and (
+        grossier = vite and not leger and len(rti.niveaux) > 1 and (
             not n and pas > 1.0001 and (rti.plans > 9 or self.cle[1] != NATUREL)
             or n > 0 and reflets and rti.plans > 18 and pas / (1 << n) > 1.5)
-        self.approche = n > 0 or grossier
+        self.approche = n > 0 or bool(grossier)
         n = min(n + grossier, len(rti.niveaux) - 1)
         H, W = rti.niveaux[n].shape[1:]
         e = 1 << n

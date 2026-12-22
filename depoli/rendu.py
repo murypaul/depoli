@@ -1,10 +1,12 @@
-"""Calcul d'une fenêtre d'écran : niveau de pyramide, profil de l'écran, noyau. Sert à tout affichage."""
+"""Calcul d'une fenêtre d'écran : niveau de pyramide, profil de l'écran, noyau, outils d'analyse. Sert à tout
+affichage."""
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image
 
 from depoli import couleur, noyau
+from depoli.filtres import AUCUN
 
 OMBRES, LUMIERES = 0xff4080ff, 0xffff4033    # couleurs des zones écrêtées
 
@@ -29,6 +31,7 @@ class Ecran:
         self.nom, self.source = '', ''
         self._code = None
         self._contraste = {}
+        self._flottantes = {}
         self.profil = couleur.SRGB
         self._lcms = None
         if not octets:
@@ -68,6 +71,16 @@ class Ecran:
             self._contraste[cle] = olc, kl
         return (self._ol, *self._contraste[cle])
 
+    def flottantes(self, contraste):
+        """(olf, olfc) : courbe d'écran, puis courbe et contraste, en codes flottants."""
+        if self._code is None:
+            self.tables(0, False)
+        if contraste not in self._flottantes:
+            code = np.clip(.5 + couleur.facteur_contraste(contraste) * (self._code - .5), 0, 1)
+            self._flottantes = {0: np.ascontiguousarray(self._code, np.float32),
+                                contraste: np.ascontiguousarray(code, np.float32)}
+        return self._flottantes[0], self._flottantes[contraste]
+
     def lineaire(self, code):
         return [float(c(code / 255)) for c in self.profil.courbes]
 
@@ -82,26 +95,60 @@ class Ecran:
         tampon[:] = 0xff000000 | sortie[:, :, 0] << 16 | sortie[:, :, 1] << 8 | sortie[:, :, 2]
 
 
-def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=None, fils=noyau.FILS):
-    """Tableau (hauteur, largeur) en 0xffRRGGBB. a : écran vers pixels de l'image ; fond : code de gris.
-
-    marques : peindre les zones écrêtées, si l'image les a.
-    """
-    s = image.source(a, largeur, hauteur, marques is not None and marques is not False)
-    tampon = np.empty((hauteur, largeur), np.uint32)
+def _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer=False, flottant=False, role=0,
+           quantifie=False, vite=False):
+    """Fenêtre calculée par le noyau : (tampon, source, ax, etendue). flottant : la fenêtre passe par les codes
+    flottants et les outils ; rendue en codes (h, w, 4), ou en 0xffRRGGBB si `quantifie`."""
+    grise = reglages.gris or filtres.canal is not None
+    r = filtres.rayon if flottant else 0
+    if r:    # le voisinage des bords de la fenêtre est calculé avec elle
+        a = [a[0], a[1], a[2] - (a[0] + a[1]) * r, a[3], a[4], a[5] - (a[3] + a[4]) * r]
+    vite = vite and not (flottant and filtres.a_mesurer and not grise)
+    s = image.source(a, largeur + 2 * r, hauteur + 2 * r, marquer, vite, lourd=flottant)
+    if filtres.couleurs is not None and s.px.shape[2] <= 2:
+        filtres.couleurs.sans_couleur()
     matrice, ol, neg, olc, kl = couleur.matrice_ecran(image.matrice, ecran.profil), ecran.table, None, None, None
-    if reglages != NEUTRE:
+    if filtres.canal is not None:    # le canal du fichier en gris : blanc relatif, les trois sorties sont égales
+        matrice = np.zeros_like(matrice)
+        matrice[:, filtres.canal] = 1
+    if flottant or reglages != NEUTRE:
         # exposition et gris sont linéaires : ils se composent dans la matrice, après le négatif
         matrice = matrice * np.float32(2.0 ** reglages.exposition)
         if reglages.gris:
             matrice = np.outer(matrice.sum(axis=1), couleur.luminance(image.matrice))
         ol, olc, kl = ecran.tables(reglages.contraste, s.px.shape[2] in (2, 4))
         neg = couleur.TABLE_NEGATIF if reglages.negatif else None
+    flottants = ecran.flottantes(reglages.contraste) if flottant else None
+    taille = (hauteur + 2 * r, largeur + 2 * r)
+    tampon = (noyau.reserve(f'codes{role}', (*taille, 4), np.float32) if flottant
+              else np.empty(taille, np.uint32))
     ax = [a[0] / s.ex, a[1] / s.ex, a[2] / s.ex, a[3] / s.ey, a[4] / s.ey, a[5] / s.ey]
     w, h = s.niveau or (s.px.shape[1], s.px.shape[0])
     etendue = min(image.largeur / s.ex, w), min(image.hauteur / s.ey, h)
     noyau.rendu(s.px, s.il, s.premul, ax, etendue, tampon, matrice, ol,
-                0xff000000 | fond * 0x010101, ecran.lineaire(fond), neg, olc, kl, fils, (s.x0, s.y0))
+                0xff000000 | fond * 0x010101, ecran.lineaire(fond), neg, olc, kl, coin=(s.x0, s.y0),
+                flottants=flottants)
+    if flottant:
+        provisoire = getattr(image, 'etat', (False,))[0]
+        tampon = filtres.appliquer(tampon, grise or s.px.shape[2] <= 2, provisoire,
+                                   0xff000000 | fond * 0x010101 if quantifie else None)
+    return tampon, s, ax, etendue
+
+
+def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=None, filtres=AUCUN, vite=False):
+    """Tableau (hauteur, largeur) en 0xffRRGGBB. a : écran vers pixels de l'image ; fond : code de gris.
+
+    marques : peindre les zones écrêtées, si l'image les a. vite : l'image bouge, voir Charge.source.
+    """
+    flottant = filtres.a_calculer(reglages.gris or filtres.canal is not None)
+    marquer = marques is not None and marques is not False
+    tampon, s, ax, etendue = _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer, flottant,
+                                    quantifie=True, vite=vite)
+    if flottant:
+        if filtres.rayon:    # les marques se placent dans la fenêtre, sans sa marge
+            r = filtres.rayon
+            ax[2] += (ax[0] + ax[1]) * r
+            ax[5] += (ax[3] + ax[4]) * r
     ecran.corriger(tampon)
     if s.marques is not None:
         if s.bloc:
@@ -110,5 +157,15 @@ def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=Non
         elif s.niveau:    # marques d'une zone : repère ramené à son coin
             ax[2], ax[5] = ax[2] - s.x0, ax[5] - s.y0
             etendue = (min(etendue[0] - s.x0, s.marques.shape[1]), min(etendue[1] - s.y0, s.marques.shape[0]))
-        noyau.marquer(s.marques, ax, etendue, tampon, (OMBRES, LUMIERES), fils)
+        noyau.marquer(s.marques, ax, etendue, tampon, (OMBRES, LUMIERES))
     return tampon
+
+
+def differer(cotes, ecran, largeur, hauteur, fond, facteur, vite=False):
+    """Différence amplifiée de deux images. cotes : (image, a, reglages, filtres) de chacune.
+
+    Ce sont les codes d'écran qui sont comparés ; la correction d'un profil d'écran à tables ne s'y applique pas."""
+    a, b = (_codes(image, ecran, affine, largeur, hauteur, fond, reglages, filtres, flottant=True, role=role,
+                   vite=vite)[0]
+            for role, (image, affine, reglages, filtres) in enumerate(cotes))
+    return noyau.quantifier(a, 0xff000000 | fond * 0x010101, b, facteur)

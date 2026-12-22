@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from depoli import textes
+from depoli.interface.analyse import mentions_analyse
 from depoli.interface.vue import COTE, RIDEAU
 from depoli.interface.widgets import Curseur, Nom, bouton, discret, groupe
 from depoli.lecture import rti, zones
@@ -129,7 +130,7 @@ class Barre(QWidget):
 
 
 class BarreOutils(Barre):
-    """En bas : zoom, orientation, tons, grille et « Garder »."""
+    """En bas : zoom, orientation, tons, grille, « Garder » et « Analyse »."""
 
     def __init__(self, fenetre, vue):
         def outil(texte, action, infobulle, dessin, coche=True, accessible=None):
@@ -162,19 +163,20 @@ class BarreOutils(Barre):
         self.b_gris = outil(textes.GRIS, fenetre.basculer_gris, textes.GRIS_BULLE, 'gris')
         self.b_grille = outil(textes.GRILLE, fenetre.basculer_grille, textes.GRILLE_BULLE, 'grille')
         self.b_garder = outil(textes.GARDER, fenetre.basculer_garder, textes.GARDER_BULLE, 'garder')
+        self.b_analyse = outil(textes.ANALYSE, fenetre.basculer_analyse, textes.ANALYSE_BULLE, 'analyse')
         super().__init__((groupe(self.b_un, self.b_ajuster, self.zoom), False),
                          (groupe(self.b_gauche, self.b_droite, self.b_miroir_h, self.b_miroir_v), True),
                          (g_exposition, True), (g_contraste, False),
                          (groupe(self.b_negatif, self.b_gris), False),
-                         (groupe(self.b_grille, self.b_garder), True))
+                         (groupe(self.b_grille, self.b_garder, self.b_analyse), True))
         self.setObjectName('bas')
 
-    def montrer(self, vue, garder):
+    def montrer(self, vue, garder, analyse):
         """Boutons et curseurs d'après l'état de la vue."""
         r = vue.reglages
         for b, coche in ((self.b_miroir_h, vue.miroirs[0]), (self.b_miroir_v, vue.miroirs[1]),
                          (self.b_negatif, r.negatif), (self.b_gris, r.gris), (self.b_grille, vue.grille),
-                         (self.b_garder, garder)):
+                         (self.b_garder, garder), (self.b_analyse, analyse)):
             b.setChecked(coche)
         for curseur, valeur in ((self.exposition, round(r.exposition * 10)), (self.contraste, r.contraste)):
             curseur.blockSignals(True)
@@ -283,6 +285,7 @@ class BarreEtat(QWidget):
             mentions.append(textes.MENTION_REFLETS)
         if rti.RELIEF in rendus:
             mentions.append(textes.MENTION_RELIEF)
+        mentions += mentions_analyse(vue)
         if vue.ecran.sans_profil:
             mentions.append(textes.ECRAN_SANS_PROFIL)
         if (i is not None and i.approchee) or vue.ecran.approchee:
