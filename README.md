@@ -2,6 +2,8 @@
 
 Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fichiers de grande taille.
 
+![Deux monnaies comparées côte à côte](docs/captures/comparaison.png)
+
 ## Formats
 
 - TIFF 8 et 16 bits, y compris BigTIFF. Pour un fichier plus grand que la mémoire, Dépoli peut écrire une copie en tuiles avec pyramide.
@@ -26,6 +28,8 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 - Pipette sur une zone de 1 à 101 pixels du fichier : moyenne et écart type par canal, L*a*b* (D50) de la moyenne.
 - Copie de la vue dans le presse-papiers, aides comprises, en sRGB.
 - « Ouvrir avec… » au clic droit : l'original est transmis à une application du système.
+
+![Monnaie affichée à 100 %](docs/captures/un_pour_un.png)
 
 L'image affichée, réglages compris, peut s'enregistrer dans un nouveau fichier TIFF.
 
