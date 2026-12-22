@@ -15,16 +15,15 @@ PLEIN_ECRAN_TOUCHE = 'Plein écran (F)'
 PRECEDENTE = 'Image précédente'
 SUIVANTE = 'Image suivante'
 UN = '1:1'
-UN_TOUCHE = '1:1 (1)'
-AJUSTER = 'Ajuster'
-AJUSTER_TOUCHE = 'Image entière (Ctrl+0)'
+UN_BULLE = '1'
+ENTIERE_BULLE = 'Ctrl+0'
 
-MENU_UN, MENU_ENTIERE = '1:1', 'Image entière'
+MENU_UN, MENU_ENTIERE = UN, 'Image entière'
 COMPARER_AVEC, CHANGER_IMAGE = 'Comparer avec…', "Changer d'image…"
 COPIER, DOSSIER = 'Copier le chemin', 'Ouvrir le dossier'
 
 COMPARER = 'Comparer'
-COMPARER_BULLE = 'Comparer (C)'
+COMPARER_BULLE = 'C'
 COTE_A_COTE = 'Côte à côte'
 RIDEAU = 'Rideau'
 CHOISIR_FICHIER = 'Choisir un fichier…'
@@ -69,23 +68,25 @@ EXPOSITION = 'Exposition'
 CONTRASTE = 'Contraste'
 IL = '{} IL'
 NEGATIF = 'Négatif'
+NEGATIF_BULLE = 'N'
 GRIS = 'Gris'
 GRIS_BULLE = 'Luminance seule (M)'
 GRILLE = 'Grille'
+GRILLE_BULLE = 'G'
 GARDER = 'Garder'
-GARDER_BULLE = "Zoom, position et réglages conservés d'une image à l'autre (K)"
+GARDER_BULLE = "Zoom, position et réglages gardés d'une image à l'autre (K)"
 COLONNES = 'Colonnes'
 RANGEES = 'Rangées'
 UNE_DE_MOINS = '{} : une de moins'
 UNE_DE_PLUS = '{} : une de plus'
 MODIFIE = 'Affichage modifié'
 RETABLIR = 'Rétablir'
-RETABLIR_BULLE = 'Rétablir (Retour arrière)'
+RETABLIR_BULLE = 'Retour arrière'
 
 COPIE = 'Enregistrer une copie'
 COPIE_MENU = 'Enregistrer une copie…'
 COPIE_ROTATION = 'Rotation et retournement'
-COPIE_TONS = 'Exposition, contraste, négatif, nuances de gris'
+COPIE_TONS = 'Exposition, contraste, négatif, gris'
 COPIE_RECALCULEES = 'Valeurs des pixels recalculées'
 TONS_IMPOSSIBLES = 'Profil non calculable : tons non enregistrables'
 COPIE_FICHIER = 'Fichier : {}'
@@ -110,7 +111,7 @@ ROTATIONS = {
 RESUME_EXPOSITION = 'exposition {}'
 RESUME_CONTRASTE = 'contraste {:+d}'
 RESUME_NEGATIF = 'négatif'
-RESUME_GRIS = 'nuances de gris'
+RESUME_GRIS = 'gris'
 COPIE_ATTENDRE = 'Image en cours de lecture'
 COPIE_NEF = 'NEF : aperçu JPEG, pas de copie'
 NOM_PRIS = 'Ce nom existe déjà'
@@ -128,8 +129,7 @@ VERIFICATION = 'Relecture différente de l\'image'
 DOSSIER_SANS_GARANTIE = 'Ce disque ne garantit pas l\'écriture sans écrasement'
 
 INFOS = 'Infos'
-INFOS_BULLE = 'Infos (I)'
-INFORMATIONS = 'Informations'
+INFOS_BULLE = 'I'
 HISTOGRAMME = 'Histogramme'
 ECRETEES = 'Zones écrêtées'
 LEGENDE_ECRETEES = 'Écrêté : hautes lumières en rouge, ombres en bleu'
@@ -160,7 +160,6 @@ IMPRESSION = "Taille d'impression"
 CM = '{} × {} cm'
 
 RACCOURCIS = 'Raccourcis'
-RACCOURCIS_BULLE = 'Raccourcis (F1)'
 FERMER = 'Fermer'
 TOUCHES = (
     ('Image suivante, précédente', 'Droite, Gauche'),
@@ -169,11 +168,11 @@ TOUCHES = (
     ('Image entière', 'Ctrl+0, 0'),
     ('Zoom', 'molette, + et -'),
     ('Déplacement', 'glisser, Maj+flèches'),
-    ('Rotation à droite, à gauche', 'R, Maj+R'),
-    ('Retournement horizontal', 'H'),
-    ('Retournement vertical', 'V'),
+    ('Tourner à droite, à gauche', 'R, Maj+R'),
+    ('Retourner horizontalement', 'H'),
+    ('Retourner verticalement', 'V'),
     ('Négatif', 'N'),
-    ('Nuances de gris', 'M'),
+    ('Gris', 'M'),
     ("Rétablir l'affichage", 'Retour arrière'),
     ('RTI : lumière', 'Ctrl+glisser'),
     ('RTI : lumière, disque au clavier', 'flèches'),
@@ -181,7 +180,7 @@ TOUCHES = (
     ('Grille', 'G'),
     ('Garder zoom et réglages', 'K'),
     ('Comparer, fermer la comparaison', 'C'),
-    ('Informations', 'I'),
+    ('Infos', 'I'),
     ('Fond gris moyen, fond sombre', 'B'),
     ('Ouvrir', 'Ctrl+O'),
     ('Menu', 'clic droit, Maj+F10'),
@@ -191,7 +190,7 @@ TOUCHES = (
 )
 
 LUMIERE = 'Lumière'
-LUMIERE_BULLE = 'Lumière (Ctrl+glisser sur l\'image, double-clic : de face)'
+LUMIERE_BULLE = "Ctrl+glisser sur l'image ; double-clic : de face"
 RENDUS = {'naturel': 'Naturel', 'reflets': 'Reflets', 'relief': 'Relief'}
 FORCE = 'Force des reflets'
 LIEE = 'Lumière liée'
@@ -224,6 +223,40 @@ AU_TOTAL = '{} plans'
 HISTOGRAMME_RTI = 'Indisponible pour un RTI'
 ECRETEES_RTI = 'Zones écrêtées indisponibles pour un RTI'
 COPIE_RTI = 'RTI : valeurs calculées, rendu {}'
+
+AIDE = 'Aide'
+APROPOS = 'À propos de Dépoli'
+VERSION = 'Version {}'
+LICENCE = 'Licence GPL-3.0-or-later'
+ADRESSE = 'github.com/murypaul/depoli'
+
+MAJ_MENU = 'Rechercher une mise à jour…'
+MAJ_TITRE = 'Mise à jour'
+MAJ_RECHERCHE = 'Recherche en cours'
+MAJ_A_JOUR = 'Dépoli est à jour ({})'
+MAJ_DISPONIBLE = 'Version {} disponible (installée : {})'
+MAJ_BOUTON = 'Mettre à jour'
+MAJ_PAGE = 'Page de la version'
+MAJ_TELECHARGEMENT = 'Téléchargement : {} %'
+MAJ_INSTALLATION = 'Installation en cours'
+MAJ_FAITE = "Version {} installée. Elle s'ouvrira au prochain lancement."
+MAJ_ECHEC = 'Mise à jour non installée : {}'
+MAJ_AUCUNE = 'Aucune version publiée'
+MAJ_HORS_LIGNE = 'Pas de connexion'
+MAJ_DELAI = 'Délai dépassé'
+MAJ_LIMITE = 'Limite de GitHub atteinte : réessayer plus tard'
+MAJ_HTTP = 'GitHub a répondu {}'
+MAJ_CERTIFICAT = 'Certificat refusé'
+MAJ_INJOIGNABLE = 'GitHub injoignable'
+MAJ_REPONSE = 'Réponse inattendue de GitHub'
+MAJ_ADRESSE = 'Adresse refusée : {}'
+MAJ_SANS_ARCHIVE = 'Archive absente de cette version'
+MAJ_SANS_SOMME = 'Somme SHA-256 absente : archive refusée'
+MAJ_SOMME = 'Somme SHA-256 différente : archive refusée'
+MAJ_TROP_GROSSE = 'Archive trop grosse'
+MAJ_INCOMPLETE = 'Archive incomplète'
+MAJ_CONTENU = 'Contenu inattendu : archive refusée'
+MAJ_INSTALLATEUR = '{}\nJournal : {}'
 
 
 def decimal(x, forme='.1f'):

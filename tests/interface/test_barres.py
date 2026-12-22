@@ -11,12 +11,19 @@ from depoli.interface.vue import FOND_SOMBRE
 from outils import pixels, pos_du_pixel, souris, touche
 
 
+def aide_par_menu(w):
+    """Bouton « ? », puis « Raccourcis »."""
+    w.haut.b_aide.click()
+    w.dernier_menu.actions()[0].trigger()
+    w.dernier_menu.close()
+
+
 def test_raccourcis(fenetre, qtbot, ecrire):
     ecrire('b.png', fabrique.hasard(30, 30))
     w = fenetre(ecrire('a.png', fabrique.hasard(30, 30)))
     for ouvrir, fermer in ((lambda: touche(w, Qt.Key_F1), lambda: touche(w, Qt.Key_Escape)),
-                           (w.haut.b_aide.click, w.aide.fermer.click),
-                            (w.haut.b_aide.click, lambda: touche(w, Qt.Key_F1))):
+                           (lambda: aide_par_menu(w), w.aide.fermer.click),
+                           (lambda: aide_par_menu(w), lambda: touche(w, Qt.Key_F1))):
         ouvrir()
         assert w.aide.isVisible()
         touche(w, Qt.Key_Right)    # rien n'agit derrière
@@ -25,7 +32,7 @@ def test_raccourcis(fenetre, qtbot, ecrire):
         fermer()
         assert not w.aide.isVisible()
     affiche = ' '.join(f'{a} {t}' for a, t in textes.TOUCHES)
-    for mot in ('R, Maj+R', 'Négatif', 'Grille', 'Garder', 'Informations', 'Retour arrière', 'F1'):
+    for mot in ('R, Maj+R', 'Négatif', 'Grille', 'Garder', 'Infos', 'Retour arrière', 'F1'):
         assert mot in affiche
     assert not any(mot in affiche for mot in ('Enregistrer', 'copie'))
 

@@ -1,7 +1,9 @@
-"""Ce qui ne doit jamais arriver : écrire hors de copie.py, modifier un original, contacter le réseau."""
+"""Ce qui ne doit jamais arriver : écrire hors des modules nommés, modifier un original, contacter le réseau seul."""
 import ast
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import fabrique
@@ -14,37 +16,47 @@ from depoli import compiler, copie, noyau
 from depoli.interface import menus
 from outils import touche
 
+DEPOLI = Path(copie.__file__).parent
+
+
+def sources():
+    """(chemin relatif à depoli/, arbre) de chaque module."""
+    return [(str(f.relative_to(DEPOLI)), ast.parse(f.read_text())) for f in sorted(DEPOLI.rglob('*.py'))]
+
 
 def test_seul_module_qui_ecrit():
-    """Aucune ouverture en écriture ni opération sur les fichiers hors de copie.py."""
+    """copie.py écrit les fichiers de l'opérateur. Seule exception, nommée : miseajour.py (téléchargement
+    dans un dossier privé, journal, lancement de installer.sh)."""
     du_systeme = {'unlink', 'remove', 'rmdir', 'mkdir', 'makedirs', 'rename', 'renames', 'replace', 'link',
-                  'symlink', 'truncate', 'rmtree', 'move', 'copy', 'copy2', 'copyfile', 'copytree', 'write'}
-    partout = {'write_bytes', 'write_text', 'imwrite', 'TiffWriter', 'save', 'unlink', 'mkdir', 'mkstemp',
-               'NamedTemporaryFile', 'renommer_sans_remplacer'}
+                  'symlink', 'truncate', 'rmtree', 'move', 'copy', 'copy2', 'copyfile', 'copytree', 'write', 'system'}
+    partout = {'write_bytes', 'write_text', 'imwrite', 'TiffWriter', 'save', 'unlink', 'mkdir', 'mkstemp', 'mkdtemp',
+               'NamedTemporaryFile', 'TemporaryDirectory', 'extract', 'extractall', 'rmtree', 'Popen',
+               'renommer_sans_remplacer'}
     trouves = []
-    for source in sorted(Path(copie.__file__).parent.rglob('*.py')):
-        if source.name in ('copie.py', 'compiler.py'):    # compiler.py : produit _noyau.so à côté du code
+    for source, arbre in sources():
+        if source in ('copie.py', 'compiler.py'):    # compiler.py : produit _noyau.so à côté du code
             continue
-        for n in ast.walk(ast.parse(source.read_text())):
+        for n in ast.walk(arbre):
             if isinstance(n, ast.Attribute) and n.attr.startswith(('O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_APPEND')):
-                trouves.append((source.name, n.attr))
+                trouves.append((source, n.attr))
             if not isinstance(n, ast.Call):
                 continue
             nom = getattr(n.func, 'attr', getattr(n.func, 'id', ''))
             module = getattr(getattr(n.func, 'value', None), 'id', '')
             if nom == 'save' and not n.args:    # QPainter.save
                 continue
-            if nom in partout or nom in du_systeme and module in ('os', 'shutil'):
-                trouves.append((source.name, nom))
+            if nom in partout or nom in du_systeme and module in ('os', 'shutil') or module == 'subprocess':
+                trouves.append((source, nom))
             if nom in ('open', 'fdopen', 'FileHandle'):
                 modes = [a.value for a in [*n.args[:2], *(k.value for k in n.keywords if k.arg == 'mode')]
                          if isinstance(a, ast.Constant) and isinstance(a.value, str)]
                 if any(set(m) <= set('rwaxbt+') and set(m) & set('wax+') for m in modes):
-                    trouves.append((source.name, f'open {modes}'))
-    # le renommage sans remplacement de systeme.py (branche Windows) ; seul copie.py l'appelle
-    assert trouves == [('systeme.py', 'rename')]
-
-
+                    trouves.append((source, f'open {modes}'))
+    assert sorted(trouves) == [
+        ('miseajour.py', 'TemporaryDirectory'), ('miseajour.py', 'extractall'), ('miseajour.py', 'mkdir'),
+        ('miseajour.py', "open ['wb']"), ('miseajour.py', "open ['xb']"), ('miseajour.py', 'run'),
+        # le renommage sans remplacement de systeme.py (branche Windows) ; seul copie.py l'appelle
+        ('systeme.py', 'rename')]
 
 
 def test_fichiers_inchanges(fenetre, qtbot, ecrire):
@@ -76,8 +88,52 @@ def test_aucune_connexion_reseau(fenetre, ecrire):
     for table in ('tcp', 'tcp6', 'udp', 'udp6', 'raw'):
         lignes = Path(f'/proc/self/net/{table}').read_text().splitlines()[1:]
         assert not inodes & {ligne.split()[9] for ligne in lignes}, table
-    source = ''.join(f.read_text() for f in (RACINE / 'depoli').rglob('*.py'))
-    assert not re.search(r'^\s*(from|import)\s+(socket|urllib|http|ftplib|smtplib|requests)\b|QtNetwork', source, re.M)
+
+
+def importe(arbre):
+    """Noms complets des modules importés, où que ce soit dans le module."""
+    noms = set()
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Import):
+            noms |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            noms |= {n.module} | {f'{n.module}.{a.name}' for a in n.names}
+    return noms
+
+
+def test_e11_04_le_reseau_tient_dans_la_mise_a_jour():
+    """Le réseau n'est importé que par miseajour.py, appelé que par sa fenêtre, ouverte que par le menu « ? »."""
+    reseau = ('socket', 'ssl', 'urllib', 'http', 'ftplib', 'smtplib', 'requests', 'asyncio', 'xmlrpc',
+              'PySide6.QtNetwork', 'PySide6.QtWebEngine', 'PySide6.QtWebSockets')
+    modules = sources()
+    assert {s for s, a in modules if any(m == r or m.startswith(r + '.') for m in importe(a) for r in reseau)} \
+        == {'miseajour.py'}
+    assert {s for s, a in modules if 'depoli.miseajour' in importe(a)} == {'interface/miseajour.py'}
+    assert {s for s, a in modules if 'depoli.interface.miseajour' in importe(a)} == {'interface/fenetre.py'}
+    appels = {s: sum(isinstance(n, ast.Attribute) and n.attr == 'rechercher_mise_a_jour' for n in ast.walk(a))
+              for s, a in modules}
+    assert {s: k for s, k in appels.items() if k} == {'interface/menus.py': 1}
+
+
+def test_e11_04_rien_au_demarrage(ecrire):
+    """Ouverture d'une image, menu « ? » et liste des raccourcis : le code réseau n'est même pas chargé."""
+    code = """import sys
+from depoli.__main__ import creer
+app, w = creer(sys.argv[1:])
+w.haut.b_aide.click()
+w.dernier_menu.actions()[0].trigger()
+for _ in range(20):
+    app.processEvents()
+charges = [m for m in ('urllib.request', 'http.client', 'ssl', 'depoli.miseajour', 'depoli.interface.miseajour')
+           if m in sys.modules]
+print(charges, w.maj, [x.windowTitle() for x in app.topLevelWidgets() if x.isVisible() and x is not w
+                       and x is not w.dernier_menu])
+w.arreter()
+"""
+    chemin = ecrire('r.png', fabrique.hasard(30, 30))
+    sortie = subprocess.run([sys.executable, '-c', code, str(chemin)], cwd=RACINE, capture_output=True, text=True,
+                            timeout=60, check=True)
+    assert sortie.stdout.strip() == '[] None []'
 
 
 def test_compilation_et_noyau_absent(tmp_path, monkeypatch):

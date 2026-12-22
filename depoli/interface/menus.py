@@ -1,4 +1,4 @@
-"""Menus : clic droit sur l'image, choix de l'image à comparer."""
+"""Menus : clic droit sur l'image, choix de l'image à comparer, bouton « ? »."""
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QApplication, QMenu
@@ -53,6 +53,19 @@ def menu_image(fenetre, pos):
         a.setData(touche)
         a.triggered.connect(lambda _=False, f=action: f())
         a.setEnabled(actif)
+    return menu
+
+
+def menu_aide(fenetre):
+    """Menu du bouton « ? »."""
+    menu = Menu(fenetre)
+    for libelle, touche, action in ((textes.RACCOURCIS, 'F1', fenetre.aide_raccourcis),
+                                    (textes.MAJ_MENU, '', fenetre.rechercher_mise_a_jour),
+                                    (textes.APROPOS, '', fenetre.a_propos)):
+        a = menu.addAction(libelle)
+        a.setData(touche)
+        a.triggered.connect(lambda _=False, f=action: f())
+    menu.elargir()
     return menu
 
 

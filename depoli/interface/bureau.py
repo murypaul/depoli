@@ -1,4 +1,4 @@
-"""Ce qui dépend du système et de Qt : profil d'écran, ouverture du dossier, codes des touches."""
+"""Ce qui dépend du système et de Qt : profil d'écran, ouverture du dossier et du navigateur, codes des touches."""
 import ctypes
 import os
 import sys
@@ -88,6 +88,11 @@ def _profil_x11(ecran):
         return octets
     finally:
         x.XCloseDisplay(ecran_x)
+
+
+def ouvrir_adresse(adresse):
+    """Page web, dans le navigateur."""
+    QDesktopServices.openUrl(QUrl(adresse))
 
 
 def ouvrir_dossier(chemin):

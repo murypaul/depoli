@@ -12,7 +12,8 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `rendu.py` | niveau de pyramide, profil d'écran (`Ecran`), `Reglages`, `rendre()` |
 | `couleur.py` | profils ICC : matrice et courbes, lcms pour les profils à tables |
 | `orientation.py` | les huit orientations : composer, appliquer à un tableau |
-| `copie.py` | **seul module qui écrit un fichier** : copie TIFF, relue puis mise en place sans écrasement |
+| `copie.py` | écrit les fichiers de l'opérateur : copie TIFF, relue puis mise en place sans écrasement |
+| `miseajour.py` | **seul module qui contacte le réseau** : dernière version, téléchargement, contrôle, installation |
 | `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement |
 | `textes.py` | tous les textes à l'écran |
 | `compiler.py` | compile le noyau |
@@ -45,9 +46,10 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `vue.py`, `dessin.py` | zone d'image : géométrie, souris, dessin ; grille et messages |
 | `barres.py`, `flottants.py` | barres ; éléments posés sur l'image |
 | `clavier.py`, `menus.py` | raccourcis, menus |
-| `comparaison.py`, `lumiere.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Infos, raccourcis, écran vide et zones de dépôt |
+| `comparaison.py`, `lumiere.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
+| `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
-| `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier et codes des touches |
+| `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur et codes des touches |
 
 Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/icones.py`.
 
@@ -78,13 +80,14 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 | `Lecteur` | segments des images lues par zones |
 | `Analyse` | zones écrêtées et histogramme |
 | écriture | une copie à la fois |
+| mise à jour | recherche, ou téléchargement et installation |
 
 Les fils de fond ne touchent jamais un widget : ils émettent des signaux, reçus en file d'attente par le fil de l'interface.
 
 ## Règles à ne pas casser
 
-- Les fichiers ouverts ne sont jamais modifiés ; seul `copie.py` écrit, dans un nouveau fichier.
-- Aucun accès au réseau.
+- Les fichiers ouverts ne sont jamais modifiés ; seul `copie.py` écrit à côté des images, dans un nouveau fichier. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`).
+- Aucun accès au réseau, sauf la mise à jour demandée : seul `miseajour.py` l'importe, seule sa fenêtre importe `miseajour.py`, seul le menu « ? » ouvre cette fenêtre. Ni minuteur, ni vérification au démarrage. `tests/test_garanties.py` l'établit.
 - Le fil de l'interface ne lit jamais un segment.
 - L'origine de l'image tombe sur un pixel physique entier (`Vue.origine`) : le 1:1 est exact à toute échelle.
 - `Vue.point_image` refait le calcul du noyau : même formule ; le noyau se compile sans `-ffast-math` ni contraction des flottants.
@@ -93,6 +96,52 @@ Les fils de fond ne touchent jamais un widget : ils émettent des signaux, reçu
 - Une image n'est affichée que du côté qui porte son chemin.
 - Un traitement nouveau des tons se prouve contre `tests/reference.py`, écrit sans le code testé.
 
+## Installation et mise à jour
+
+`installer.sh` range dans son dossier (`~/.local/share/depoli`, `DEPOLI_APP`, ou celui de l'installation en place) :
+
+```
+versions/<n>/code        sources, noyau compilé, fichier INSTALLATION
+versions/<n>/env         lien vers un environnement
+environnements/<somme>.* Python et dépendances, partagés tant qu'elles ne changent pas
+courante                 lien vers versions/<n>
+```
+
+La nouvelle version est construite à côté, essayée (compilation, import, démarrage hors écran), puis `courante` bascule d'un seul renommage. La commande `~/.local/bin/depoli` résout ce lien au lancement : une fenêtre ouverte garde sa version. Le script ne supprime rien ; il liste les versions qui ne servent plus.
+
+La mise à jour lit `releases/latest` sur l'API de GitHub (User-Agent `depoli`, sans version). Elle exige l'archive `depoli-X.Y.Z.tar.gz` jointe à la version, sur un hôte de GitHub, dont la somme SHA-256 égale le champ `digest`. L'archive n'admet que fichiers et dossiers sous `depoli-X.Y.Z/`. Son `installer.sh` est ensuite lancé ; sa sortie va dans `~/.local/state/depoli/mise-a-jour.log`. Si les dépendances ont changé, `pip` les prend sur PyPI ; `pip` envoie à PyPI sa propre description du système. `INSTALLATION` absent (clone) : recherche seulement.
+
+Publier : numéro dans `depoli/__init__.py`, commit, étiquette `vX.Y.Z`, `outils/archive.sh`, puis joindre l'archive à la version GitHub. Les notes de version s'affichent en texte brut.
+
+## RTI
+
+Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 termes), dossier Relight (`info.json` : ptm et hsh en rgb ou lrgb, rbf en mycc). Un dossier Relight s'ouvre par son `info.json` ou par dépôt du dossier. PTM compressé JPEG : lu d'après le code de Relight, jamais essayé sur un fichier réel.
+
+- Lumière : disque en haut à droite, ou Ctrl+glisser sur l'image. Azimut : 0° en haut de l'écran, sens horaire. Hauteur sur le plan de l'image (90° : de face). La lumière reste attachée à l'objet quand l'affichage tourne.
+- Naturel : le modèle du fichier, sRGB supposé.
+- Relief : normales en fausses couleurs (x rouge, y vert, z bleu ; plat : 128, 128, 255). Normale : solution de trois luminances du modèle sous des lumières à 45° de hauteur, azimuts 90°, 210° et 330°.
+- Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.
+- « Même image » : le même RTI sous deux lumières, avec « Lumière liée » décochée.
+- Ni histogramme ni zones écrêtées. Valeur sous le pointeur : « Calculé ». Copie : TIFF 8 bits du rendu en cours.
+- Pendant un mouvement, en réduction, le rendu part de coefficients réduits ; le calcul exact revient 120 ms après l'arrêt.
+
+## Enregistrer une copie
+
+Copie TIFF (deflate, prédicteur) du côté actif : même profondeur, mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Nom proposé : `<nom>_copie.tif`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près.
+
+- Rotation et retournement : pixels de l'original, réarrangés.
+- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste) ; 16 bits si la source est en 16 bits, 8 bits sinon. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition ; Adobe RGB 8 bits, où un canal sombre peut s'écarter de 10 niveaux ; fichiers 8 bits linéaires. Profil à tables ou illisible : tons non proposés.
+- Métadonnées reprises : EXIF et GPS, XMP, IPTC, date, auteur, droits, description, appareil, logiciel, champs de Windows. Non reprises : note du fabricant, interopérabilité, dimensions EXIF, vignettes, ressources Photoshop hors IPTC, balises GeoTIFF, GDAL et privées, descriptions de tifffile, ImageJ ou OME, autres pages, commentaire JPEG, XMP étendu.
+- Pas de copie : NEF, canaux supplémentaires autres qu'un alpha.
+
+Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Seul un arrêt brutal peut en laisser un.
+
+## Très gros fichiers
+
+- Fichier de plus de 256 Mio : aperçu marqué « Aperçu », puis l'image complète. Il n'est pas préchargé comme voisine.
+- TIFF tuilé ou pyramidal plus grand que le budget de mémoire (quart de la mémoire, 8 Gio au plus) : lu par zones.
+- Image qui ne tient pas dans la mémoire disponible, sans tuiles ni pyramide : message chiffré.
+
 ## Tests
 
-`tests/` suit le même découpage (`lecture/`, `interface/`, le reste à la racine). `conftest.py` porte les fabriques de fenêtre et de fichiers, `fabrique.py` et `fabrique_rti.py` les images de synthèse. `test_durees.py` se lance sur une machine au repos.
+`tests/` suit le même découpage (`lecture/`, `interface/`, le reste à la racine). `conftest.py` porte les fabriques de fenêtre et de fichiers, `fabrique.py` et `fabrique_rti.py` les images de synthèse. `faux_github.py` remplace HTTPS : aucun test ne contacte le réseau. `test_installation.py` exécute `installer.sh` dans un dossier personnel jetable (pip remplacé). `test_durees.py` se lance sur une machine au repos (`pytest -s tests/test_durees.py`).

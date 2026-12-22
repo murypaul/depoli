@@ -11,12 +11,14 @@ from depoli.lecture.dossier import nom
 class Accueil(QWidget):
     """Sans image : le verre quadrillé."""
 
-    def __init__(self, ouvrir):
+    def __init__(self, ouvrir, ouvrir_aide):
         super().__init__()
+        self.b_aide = bouton('?', lambda: ouvrir_aide(self.b_aide), infobulle=textes.AIDE, accessible=textes.AIDE)
         self.bouton = bouton(textes.OUVRIR_BOUTON, ouvrir, nom='plein_texte', accessible=textes.OUVRIR, focus=None)
         titre = QLabel(textes.DEPOSER)
         titre.setStyleSheet('font-size: 28px; font-weight: 500;')
         boite = QVBoxLayout(self)
+        boite.addWidget(self.b_aide, 0, Qt.AlignRight)
         boite.addStretch()
         boite.addWidget(titre, 0, Qt.AlignHCenter)
         boite.addSpacing(16)

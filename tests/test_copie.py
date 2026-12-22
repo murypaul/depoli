@@ -19,7 +19,7 @@ from depoli.lecture import fichier, memoire
 from depoli.orientation import DROITE
 from outils import fichiers_de, lire_tiff, ralentir
 
-GRIS_ = 'nuances de gris'
+GRIS_ = 'gris'
 
 
 

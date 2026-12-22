@@ -24,7 +24,7 @@ def _barre(barre, nom, marges, ecart):
 
 
 class BarreHaut(QWidget):
-    """Ouvrir, nom et position de l'image, comparaison, informations, plein écran, raccourcis."""
+    """Ouvrir, nom et position de l'image, comparaison, informations, plein écran, aide."""
 
     def __init__(self, fenetre):
         super().__init__()
@@ -39,8 +39,8 @@ class BarreHaut(QWidget):
                               coche=True)
         self.b_plein = bouton('', fenetre.plein_ecran, infobulle=textes.PLEIN_ECRAN_TOUCHE, dessin='plein',
                               accessible=textes.PLEIN_ECRAN)
-        self.b_aide = bouton('?', fenetre.aide_raccourcis, infobulle=textes.RACCOURCIS_BULLE,
-                             accessible=textes.RACCOURCIS)
+        self.b_aide = bouton('?', lambda: fenetre.ouvrir_aide(self.b_aide), infobulle=textes.AIDE,
+                             accessible=textes.AIDE)
         self.b_cote = bouton(textes.COTE_A_COTE, lambda: fenetre.disposer(COTE), coche=True)
         self.b_rideau = bouton(textes.RIDEAU, lambda: fenetre.disposer(RIDEAU), coche=True)
         self.segment = groupe(self.b_cote, self.b_rideau, ecart=2)
@@ -139,9 +139,8 @@ class BarreOutils(Barre):
         def pose(t, texte, touche, dessin, coche):
             return outil('', lambda: vue.tourner(t), textes.AVEC_TOUCHE.format(texte, touche), dessin, coche, texte)
 
-        avec = textes.AVEC_TOUCHE.format
-        self.b_un = bouton(textes.UN, vue.un_pour_un, infobulle=textes.UN_TOUCHE, nom='un', coche=True)
-        self.b_ajuster = bouton(textes.AJUSTER, vue.tout, infobulle=textes.AJUSTER_TOUCHE, coche=True)
+        self.b_un = bouton(textes.UN, vue.un_pour_un, infobulle=textes.UN_BULLE, nom='un', coche=True)
+        self.b_ajuster = bouton(textes.MENU_ENTIERE, vue.tout, infobulle=textes.ENTIERE_BULLE, coche=True)
         self.zoom = discret()
         self.zoom.setMinimumWidth(62)
         self.zoom.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -153,9 +152,9 @@ class BarreOutils(Barre):
             textes.EXPOSITION, -40, 40, 1, lambda x: vue.regler(exposition=x / 10))
         self.contraste, self.v_contraste, g_contraste = curseur(
             textes.CONTRASTE, -100, 100, 5, lambda x: vue.regler(contraste=x))
-        self.b_negatif = outil(textes.NEGATIF, fenetre.basculer_negatif, avec(textes.NEGATIF, 'N'), 'negatif')
+        self.b_negatif = outil(textes.NEGATIF, fenetre.basculer_negatif, textes.NEGATIF_BULLE, 'negatif')
         self.b_gris = outil(textes.GRIS, fenetre.basculer_gris, textes.GRIS_BULLE, 'gris')
-        self.b_grille = outil(textes.GRILLE, fenetre.basculer_grille, avec(textes.GRILLE, 'G'), 'grille')
+        self.b_grille = outil(textes.GRILLE, fenetre.basculer_grille, textes.GRILLE_BULLE, 'grille')
         self.b_garder = outil(textes.GARDER, fenetre.basculer_garder, textes.GARDER_BULLE, 'garder')
         super().__init__((groupe(self.b_un, self.b_ajuster, self.zoom), False),
                          (groupe(self.b_gauche, self.b_droite, self.b_miroir_h, self.b_miroir_v), True),

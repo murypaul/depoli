@@ -43,6 +43,7 @@ QLabel#modifie { color: #e0b468; font-weight: 600; }
 QPushButton#pas_a_pas { min-height: 24px; min-width: 16px; padding: 2px 6px; }
 QPushButton#plein_texte:checked { background: #d0d0d0; color: #1a1a1a; }
 QWidget#segment { background: #1e1e1e; border-radius: 8px; }
+QPlainTextEdit { background: #1e1e1e; color: #ededed; border: 1px solid #464646; border-radius: 6px; }
 QWidget#etiquette { background: #262626; border: 2px solid #262626; border-radius: 8px; }
 QWidget#etiquette[actif="true"] { border-color: #d0d0d0; }
 QWidget#etiquette QPushButton { font-size: 13px; min-height: 22px; padding: 1px 6px; }

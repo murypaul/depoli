@@ -1,4 +1,4 @@
-"""Panneau « Informations » : histogramme des valeurs du fichier et caractéristiques de l'image."""
+"""Panneau « Infos » : histogramme des valeurs du fichier et caractéristiques de l'image."""
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
@@ -116,7 +116,7 @@ class Infos(QScrollArea):
         self.table.setHorizontalSpacing(14)
         self.table.setVerticalSpacing(5)
         self.table.setColumnStretch(1, 1)
-        for w in (titre(textes.INFORMATIONS), self.histogramme, self.ecretees):
+        for w in (titre(textes.INFOS), self.histogramme, self.ecretees):
             boite.addWidget(w)
         boite.addLayout(self.table)
         boite.addStretch(1)

@@ -1,9 +1,11 @@
-"""Liste des raccourcis (F1)."""
+"""Liste des raccourcis (F1) et « À propos »."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFrame, QGridLayout, QLabel, QVBoxLayout, QWidget
 
+import depoli
 from depoli import textes
+from depoli.interface import bureau
 from depoli.interface.widgets import bouton, discret, titre
 
 
@@ -42,3 +44,28 @@ class Aide(QWidget):
 
     def mousePressEvent(self, e):
         e.accept()    # rien ne passe à l'image
+
+
+class APropos(QDialog):
+    """Version, licence, adresse du projet."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(textes.APROPOS)
+        cadre = QFrame()
+        cadre.setObjectName('dialogue')
+        boite = QVBoxLayout(cadre)
+        boite.setContentsMargins(22, 18, 22, 18)
+        boite.setSpacing(10)
+        self.version = QLabel(textes.VERSION.format(depoli.__version__))
+        self.adresse = bouton(textes.ADRESSE, lambda: bureau.ouvrir_adresse(f'https://{textes.ADRESSE}'),
+                              nom='plein_texte', focus=None)
+        self.fermer = bouton(textes.FERMER, self.reject, nom='plein_texte', focus=None)
+        for w in (titre(textes.APPLICATION), self.version, discret(textes.LICENCE)):
+            boite.addWidget(w)
+        boite.addWidget(self.adresse, 0, Qt.AlignLeft)
+        boite.addWidget(self.fermer, 0, Qt.AlignRight)
+        dehors = QVBoxLayout(self)
+        dehors.setContentsMargins(0, 0, 0, 0)
+        dehors.addWidget(cadre)
+        self.setMinimumWidth(360)

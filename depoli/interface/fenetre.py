@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QVBoxLayout, QWi
 from depoli import rendu, textes
 from depoli.interface import bureau, clavier, menus
 from depoli.interface.accueil import Accueil, Depot
-from depoli.interface.aide import Aide
+from depoli.interface.aide import Aide, APropos
 from depoli.interface.barres import BarreEtat, BarreHaut, BarreOutils
 from depoli.interface.comparaison import Rideau
 from depoli.interface.enregistrement import Enregistrement
@@ -39,6 +39,8 @@ class Fenetre(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
 
         self.dernier_menu = None
+        self.maj = None    # fenêtre de mise à jour, créée à la demande
+        self.apropos = None
         self._profil_ecran = profil_ecran
         self._ecrans = {}
         self._ecran_suivi = False
@@ -79,7 +81,7 @@ class Fenetre(QWidget):
         self.etat = BarreEtat()
         self.vue.survol.connect(self.etat.survoler)
 
-        self.accueil = Accueil(self.choisir)
+        self.accueil = Accueil(self.choisir, self.ouvrir_aide)
         self.infos = Infos()
         self.infos.ecretees.clicked.connect(self.ecreter)
         self.infos.hide()
@@ -324,6 +326,24 @@ class Fenetre(QWidget):
     def ouvrir_menu(self, pos, ou):
         self._montrer_menu(menus.menu_image(self, pos), ou)
 
+    def ouvrir_aide(self, bouton):
+        """Menu du bouton « ? »."""
+        self._montrer_menu(menus.menu_aide(self), bouton.mapToGlobal(bouton.rect().bottomLeft()))
+
+    def a_propos(self):
+        if self.apropos is None:
+            self.apropos = APropos(self)
+        self.apropos.show()
+        self.apropos.raise_()
+
+    def rechercher_mise_a_jour(self):
+        """Seule entrée qui mène au réseau : son module n'est chargé qu'ici."""
+        if self.maj is None:
+            from depoli.interface.miseajour import MiseAJour
+
+            self.maj = MiseAJour(self)
+        self.maj.montrer()
+
     def aide_raccourcis(self):
         if self.aide.isVisible():
             self.aide.hide()
@@ -397,6 +417,9 @@ class Fenetre(QWidget):
 
     def arreter(self):
         """Arrête les fils de lecture, de calcul et d'écriture (le fichier provisoire est retiré)."""
+        if self.maj is not None:
+            self.maj.abandonner()
+            self.maj.hide()
         self.copies.ecriture.arreter()
         self.navigation.arreter()
 
