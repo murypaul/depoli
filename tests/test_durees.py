@@ -1,8 +1,10 @@
 """Durées d'affichage et de lecture, à lancer sur une machine au repos ; affichées avec pytest -s."""
+import json
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import fabrique
 import numpy as np
@@ -287,3 +289,92 @@ def test_duree_de_la_copie_de_la_vue(fenetre, gros):
         ms = _mediane(w.copier_vue, 5)
         print(f'copie de la vue, zoom {z} : {ms:.1f} ms')
         assert ms < 500
+
+
+MOUVEMENTS = '''
+import json, os, sys, time
+coeurs = json.loads(sys.argv[2])
+if coeurs:
+    os.sched_setaffinity(0, coeurs)
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+import numpy as np
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from depoli import noyau
+from depoli.interface.fenetre import Fenetre
+from depoli.lecture import rti
+
+w = Fenetre(profil_ecran=lambda e: None)
+w.resize(1920, 1080)
+w.show()
+w.ouvrir(sys.argv[1])
+while w.navigation.chargeur.occupe() or w.vue.image is None:
+    app.processEvents()
+    time.sleep(.002)
+app.processEvents()
+v, durees, crans = w.vue, {}, []
+
+def mesurer(nom, pas):
+    for z in (1, .51, .27):
+        v.tout()
+        v.zoomer(z / v.zoom())
+        v.repaint()
+        d = []
+        for k in range(30):
+            debut = time.perf_counter()
+            pas(k)
+            v.repaint()
+            d.append((time.perf_counter() - debut) * 1000)
+        durees[f'{nom}, zoom {z}'] = sorted(d)[15]
+        crans.extend(e.crans[e.rang] for e in v.finesse._etats.values())
+        v.affiner()
+        v.repaint()
+
+deplacer = lambda k: v.deplacer(7 if k % 2 else -7, 5 if k % 2 else -5)
+mesurer('deplacement', deplacer)
+mesurer('exposition et contraste', lambda k: v.regler(exposition=.7 + .1 * (k % 2), contraste=30))
+v.reinitialiser()
+v.contraster(60)
+v.decorreler(True)
+v.repaint()
+mesurer('contraste local et couleurs decorrelees', deplacer)
+v.reinitialiser()
+plans = np.random.default_rng(0).integers(0, 256, (27, 2200, 3000), np.uint8)
+v.montrer(rti.Rti('synthese', plans, np.full(27, .5 / 255), np.full(27, .02), 'hsh', 'rgb', 'hsh', '', (0, 0), 0))
+lumiere = lambda k: v.eclairer(.3 + .02 * (k % 7), .3)
+mesurer('RTI, lumiere', lumiere)
+v.choisir_rendu('reflets')
+mesurer('RTI, reflets', lumiere)
+print(json.dumps({'fils': noyau.FILS, 'durees': durees, 'cran': max(crans, default=0)}))
+w.close()
+'''
+
+
+def _deux_coeurs():
+    """Deux coeurs physiques distincts parmi ceux permis."""
+    pris, freres = [], set()
+    for c in sorted(os.sched_getaffinity(0)):
+        lus = Path(f'/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list').read_text()
+        if lus not in freres:
+            pris.append(c)
+            freres.add(lus)
+    return pris[:2]
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux')
+@pytest.mark.parametrize('petit', [True, False])
+def test_e14_1_durees_en_mouvement(ecrire, petit):
+    """À 2 coeurs, 33 ms au plus en médiane, finesse comprise ; à pleine puissance, rien n'est allégé de plus."""
+    a = fabrique.lisse(3571, 3571, 3)
+    chemin = ecrire('m.tif', a, compression=None)
+    fait = subprocess.run([sys.executable, '-c', MOUVEMENTS, str(chemin), json.dumps(_deux_coeurs() if petit else [])],
+                          env=dict(os.environ, PYTHONPATH=str(RACINE)), capture_output=True, text=True, timeout=120)
+    assert fait.returncode == 0, fait.stderr
+    lu = json.loads(fait.stdout.splitlines()[-1])
+    print(f'{lu["fils"]} fils, cran le plus haut {lu["cran"]}')
+    for cas, ms in lu['durees'].items():
+        print(f'  {cas} : {ms:.1f} ms')
+    if petit:
+        assert lu['fils'] == 2 and max(lu['durees'].values()) <= 33, lu['durees']
+    else:
+        assert lu['cran'] == 0

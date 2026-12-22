@@ -1,6 +1,7 @@
 """Calcul d'une fenêtre d'écran : niveau de pyramide, profil de l'écran, noyau, outils d'analyse. Sert à tout
 affichage."""
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
@@ -96,7 +97,7 @@ class Ecran:
 
 
 def _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer=False, flottant=False, role=0,
-           quantifie=False, vite=False):
+           quantifie=False, vite=False, cran=0):
     """Fenêtre calculée par le noyau : (tampon, source, ax, etendue). flottant : la fenêtre passe par les codes
     flottants et les outils ; rendue en codes (h, w, 4), ou en 0xffRRGGBB si `quantifie`."""
     grise = reglages.gris or filtres.canal is not None
@@ -104,7 +105,9 @@ def _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer=F
     if r:    # le voisinage des bords de la fenêtre est calculé avec elle
         a = [a[0], a[1], a[2] - (a[0] + a[1]) * r, a[3], a[4], a[5] - (a[3] + a[4]) * r]
     vite = vite and not (flottant and filtres.a_mesurer and not grise)
-    s = image.source(a, largeur + 2 * r, hauteur + 2 * r, marquer, vite, lourd=flottant)
+    # cran 0 : seuls les calculs lourds lisent un niveau plus grossier ; cran 1 : tous ; cran 2 : la demi-définition
+    # suffit, sans autre niveau demandé
+    s = image.source(a, largeur + 2 * r, hauteur + 2 * r, marquer, vite, lourd=cran == 1 or flottant and not cran)
     if filtres.couleurs is not None and s.px.shape[2] <= 2:
         filtres.couleurs.sans_couleur()
     matrice, ol, neg, olc, kl = couleur.matrice_ecran(image.matrice, ecran.profil), ecran.table, None, None, None
@@ -135,15 +138,61 @@ def _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer=F
     return tampon, s, ax, etendue
 
 
-def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=None, filtres=AUCUN, vite=False):
+def a_demi(image, vite, cran, filtres):
+    """Vrai si ce rendu se fait à demi-définition. Jamais tant que les statistiques sont à mesurer, ni pour un
+    fichier lu par zones sans niveaux en mémoire : il faudrait en lire d'autres."""
+    return bool(vite) and cran > 1 and not filtres.a_mesurer and getattr(image, 'reductible', True)
+
+
+class _Demi:
+    """La fenêtre à demi-définition, alignée sur le coin de l'image : rien ne se décale quand on y revient."""
+
+    def __init__(self, image, a, largeur, hauteur):
+        self.taille = largeur, hauteur
+        # bords de l'image dans la fenêtre ; a est diagonale ou antidiagonale (quarts de tour)
+        droit = a[0] != 0
+        w, h = (image.largeur, image.hauteur) if droit else (image.hauteur, image.largeur)
+        u = sorted((v - a[2 if droit else 5]) / a[0 if droit else 3] for v in (0, w))    # colonnes
+        v = sorted((t - a[5 if droit else 2]) / a[4 if droit else 1] for t in (0, h))    # rangées
+        self.dx, self.dy = dx, dy = round(u[0]) & 1, round(v[0]) & 1
+        self.a = [2 * a[0], 2 * a[1], a[2] - a[0] * dx - a[1] * dy, 2 * a[3], 2 * a[4], a[5] - a[3] * dx - a[4] * dy]
+        self.largeur, self.hauteur = (largeur + dx + 1) // 2, (hauteur + dy + 1) // 2
+        self.boite = [math.ceil(u[0] - .5), math.ceil(v[0] - .5), math.ceil(u[1] - .5), math.ceil(v[1] - .5)]
+        # cases dont le centre, en 2 i + 1 - décalage, tombe dans l'image
+        debuts = [max(math.floor((c[0] + d - 1 + 1e-6) / 2) + 1, 0) for c, d in ((u, dx), (v, dy))]
+        fins = [min(math.ceil((c[1] + d - 1 - 1e-6) / 2), n)
+                for c, d, n in ((u, dx, self.largeur), (v, dy, self.hauteur))]
+        self.cases = [*debuts, *fins]
+
+    @property
+    def vide(self):
+        return self.cases[2] <= self.cases[0] or self.cases[3] <= self.cases[1]
+
+    def agrandir(self, petit, fond):
+        return noyau.doubler(petit, *self.taille, self.dx, self.dy, self.boite, self.cases, fond)
+
+
+def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=None, filtres=AUCUN, vite=False, cran=0):
     """Tableau (hauteur, largeur) en 0xffRRGGBB. a : écran vers pixels de l'image ; fond : code de gris.
 
-    marques : peindre les zones écrêtées, si l'image les a. vite : l'image bouge, voir Charge.source.
+    marques : peindre les zones écrêtées, si l'image les a. vite : l'image bouge, voir Charge.source. cran : ce que
+    la machine demande d'alléger en plus pendant un mouvement (voir interface/finesse.py).
     """
+    demi = _Demi(image, a, largeur, hauteur) if a_demi(image, vite, cran, filtres) else None
+    if demi and not demi.vide:
+        petit = _rendre(image, ecran, demi.a, demi.largeur, demi.hauteur, fond, reglages, marques,
+                        replace(filtres, echelle=2), vite, 2)
+        gris = np.array([[0xff000000 | fond * 0x010101]], np.uint32)
+        ecran.corriger(gris)    # le fond du tour de l'image, tel que le rendu le donne
+        return demi.agrandir(petit, int(gris[0, 0]))
+    return _rendre(image, ecran, a, largeur, hauteur, fond, reglages, marques, filtres, vite, min(cran, 1))
+
+
+def _rendre(image, ecran, a, largeur, hauteur, fond, reglages, marques, filtres, vite, cran):
     flottant = filtres.a_calculer(reglages.gris or filtres.canal is not None)
     marquer = marques is not None and marques is not False
     tampon, s, ax, etendue = _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer, flottant,
-                                    quantifie=True, vite=vite)
+                                    quantifie=True, vite=vite, cran=cran)
     if flottant:
         if filtres.rayon:    # les marques se placent dans la fenêtre, sans sa marge
             r = filtres.rayon
@@ -161,11 +210,22 @@ def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=Non
     return tampon
 
 
-def differer(cotes, ecran, largeur, hauteur, fond, facteur, vite=False):
+def differer(cotes, ecran, largeur, hauteur, fond, facteur, vite=False, cran=0):
     """Différence amplifiée de deux images. cotes : (image, a, reglages, filtres) de chacune.
 
     Ce sont les codes d'écran qui sont comparés ; la correction d'un profil d'écran à tables ne s'y applique pas."""
+    demi = None
+    if all(a_demi(image, vite, cran, filtres) for image, _, _, filtres in cotes):
+        demi = _Demi(cotes[0][0], cotes[0][1], largeur, hauteur)    # tailles et places égales
+    if demi and not demi.vide:
+        cotes = [(image, _Demi(image, a, largeur, hauteur).a, reglages, replace(filtres, echelle=2))
+                 for image, a, reglages, filtres in cotes]
+        largeur, hauteur, cran = demi.largeur, demi.hauteur, 2
+    else:
+        demi, cran = None, min(cran, 1)
     a, b = (_codes(image, ecran, affine, largeur, hauteur, fond, reglages, filtres, flottant=True, role=role,
-                   vite=vite)[0]
+                   vite=vite, cran=cran)[0]
             for role, (image, affine, reglages, filtres) in enumerate(cotes))
-    return noyau.quantifier(a, 0xff000000 | fond * 0x010101, b, facteur)
+    gris = 0xff000000 | fond * 0x010101
+    difference = noyau.quantifier(a, gris, b, facteur)
+    return demi.agrandir(difference, gris) if demi else difference

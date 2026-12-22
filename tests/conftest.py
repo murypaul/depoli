@@ -60,6 +60,8 @@ def fenetre(qtbot):
         options.setdefault('profil_ecran', lambda ecran: None)
         w = Fenetre(**options)
         qtbot.addWidget(w)
+        # durées nulles : la finesse reste aux règles fixes quelle que soit la charge de la machine
+        w.vue.finesse.horloge = lambda: 0.0
         faites.append(w)
         w.resize(*taille)
         w.show()

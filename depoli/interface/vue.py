@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QWidget
 from depoli import pipette, rendu, textes
 from depoli.filtres import AUCUN, Filtres, Mesure
 from depoli.interface import dessin
+from depoli.interface.finesse import Finesse
 from depoli.interface.lumiere import depuis_disque
 from depoli.lecture import rti, zones
 from depoli.orientation import DROIT, MIROIR_H, MIROIR_V, appliquer, composer, transposee
@@ -94,6 +95,8 @@ class Vue(QWidget):
         self._pose_commune = DROIT
         self.aides, self.lie = [Aides(), Aides()], True
         self._exact = False        # vrai : le prochain dessin refait sans approximation
+        self._approche = False     # vrai : les tampons sont un rendu de mouvement, pas le rendu exact
+        self.finesse = Finesse()
         self._repos = QTimer(self)
         self._repos.setSingleShot(True)
         self._repos.setInterval(REPOS)
@@ -202,6 +205,7 @@ class Vue(QWidget):
         self._repos.stop()
         self._exact, self._tampon = True, None
         self.update()
+        self._signaler()    # la valeur sous le pointeur attendait le rendu exact
 
     # géométrie, en pixels physiques
     def taille(self):
@@ -639,13 +643,14 @@ class Vue(QWidget):
                 image.etat = etat
         return tampon, attente
 
-    def _differer(self, largeur, hauteur, affine, vite=False):
+    def _differer(self, largeur, hauteur, affine, vite=False, cran=0):
         """(tampon de la différence, vrai si l'un des côtés est calculé en réduction)."""
         images = [self.montree(c) for c in (self.actif, 1 - self.actif)]
         cotes = [(image, affine(c), self.aides[c].reglages, self.aides[c].filtres)
                  for image, c in zip(images, (self.actif, 1 - self.actif), strict=True)]
-        tampon = rendu.differer(cotes, self.ecran, largeur, hauteur, self.fond, self.facteur, vite)
-        return tampon, any(getattr(i, 'approche', False) for i in images)
+        tampon = rendu.differer(cotes, self.ecran, largeur, hauteur, self.fond, self.facteur, vite, cran)
+        return tampon, any(getattr(i, 'approche', False) or rendu.a_demi(i, vite, cran, c[3])
+                           for i, c in zip(images, cotes, strict=True))
 
     def ecreter(self, actif):
         self._changer(ecretage=actif)
@@ -675,7 +680,7 @@ class Vue(QWidget):
 
     def actualiser(self):
         """Tout redessiner après un changement d'état."""
-        self._tampon, self._exact = None, False
+        self._tampon, self._exact, self._approche = None, False, False
         self._suivre()
         self.update()
         self.change.emit()
@@ -696,6 +701,8 @@ class Vue(QWidget):
         bx, by = self.pixel_ecran(pos)
         bx, by = bx - self.volet(k)[2], by - self.bande(k)[0]
         tampon = self.composer()[k]
+        if self._approche:    # aucune valeur tirée d'un rendu allégé : voir _signaler
+            return None
         if tampon is None or not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
         x, y = image.coordonnees_fichier(*p)
@@ -703,7 +710,11 @@ class Vue(QWidget):
                 'calcule': calcule}
 
     def _signaler(self):
-        self.survol.emit(None if self.pointeur is None else self.lire(self.pointeur))
+        lu = None if self.pointeur is None else self.lire(self.pointeur)
+        # pendant un mouvement, le relevé garde sa dernière valeur exacte : les gestes laissent le même pixel sous
+        # le pointeur, et `affiner` le relit
+        if lu is not None or self.pointeur is None or not self._approche:
+            self.survol.emit(lu)
 
     # dessin
     def composer(self):
@@ -713,7 +724,8 @@ class Vue(QWidget):
             if self._cle != cle:    # un mouvement après le repos redevient approchable
                 self._exact = False
             self._cle = cle
-            self._tampon, approche = self._calculer(vite=not self._exact)
+            self._tampon, approche = self._chronometrer(vite=not self._exact)
+            self._approche = approche
             if approche:
                 self._repos.start()
             else:
@@ -729,7 +741,26 @@ class Vue(QWidget):
                 QTimer.singleShot(0, self.mesure.emit)    # hors du dessin
         return self._tampon
 
-    def _calculer(self, vite):
+    def _chronometrer(self, vite):
+        """_calculer ; en mouvement, au cran de finesse que la durée des rendus précédents demande."""
+        cotes = [k for k in self.montres() if self.images[k] is not None]
+        # une mesure des couleurs décorrélées rend ce dessin exact : sa durée ne dit rien du mouvement
+        if not vite or not cotes or any(self.aides[k].filtres.a_mesurer for k in cotes):
+            return self._calculer(vite)
+        cle = all(self.zoom(k) > .9999 for k in cotes), self.mode, *(self._nature(k) for k in cotes)
+        cran = self.finesse.cran(cle)
+        debut = self.finesse.horloge()
+        resultat = self._calculer(vite, cran)
+        self.finesse.noter(cle, (self.finesse.horloge() - debut) * 1000)
+        return resultat
+
+    def _nature(self, k):
+        """Ce qui, hors zoom, place et valeurs des réglages, fait la durée d'un rendu du côté `k`."""
+        image, a = self.images[k], self.aides[k]
+        return (type(image), image.largeur, image.hauteur, a.reglages != rendu.NEUTRE, a.ecretage,
+                bool(a.filtres.local), a.filtres.couleurs is not None, a.rendu_rti)
+
+    def _calculer(self, vite, cran=0):
         """(tampons des côtés, vrai si l'un est approché)."""
         tampons, approche = [None] * len(self.cotes()), False
         # le côté actif d'abord : liés, c'est sur lui que se mesurent les couleurs décorrélées
@@ -737,11 +768,12 @@ class Vue(QWidget):
             image, (_, _, s0, s1), (r0, r1), a = self.montree(k), self.volet(k), self.bande(k), self.aides[k]
             if self.mode == DIFFERENCE:
                 if None not in self.images and not self.refus_difference():
-                    tampons[k], reduit = self._differer(s1 - s0, r1 - r0, self.affine, vite)
+                    tampons[k], reduit = self._differer(s1 - s0, r1 - r0, self.affine, vite, cran)
                     approche |= reduit
             elif image is not None:
                 tampons[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, r1 - r0, self.fond,
-                                          a.reglages, a.ecretage, a.filtres, vite)
+                                          a.reglages, a.ecretage, a.filtres, vite, cran)
+                approche |= rendu.a_demi(image, vite, cran, a.filtres)
             approche |= getattr(image, 'approche', False)
         return tampons, approche
 

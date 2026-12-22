@@ -123,6 +123,11 @@ class ImageZones(HorsMemoire):
         self.fond_m += reduit
         return np.concatenate(bandes)
 
+    @property
+    def reductible(self):
+        """Vrai si un niveau plus grossier se prend en mémoire, sans lire le fichier."""
+        return self.exacts is not None
+
     # géométrie
     def dims_niveau(self, m):
         """(largeur, hauteur) affichées du niveau lu à 1/2^m."""
@@ -156,7 +161,7 @@ class ImageZones(HorsMemoire):
             return bloc
 
     def _garder(self, cle, bloc):
-        limite = min(CACHE_MAXI, self.budget // 2)
+        limite = min(CACHE_MAXI, self.budget // 2, max(systeme.memoire_disponible() // 4, 64 << 20))
         with self._verrou:
             if cle in self._cache:
                 return

@@ -8,7 +8,7 @@
 #include <emmintrin.h>
 #include "commun.h"
 
-#define ABI 5
+#define ABI 6
 
 int depoli_abi(void) { return ABI; }
 
@@ -334,4 +334,24 @@ void depoli_marquer(const uint8_t *marques, long W, long H, uint32_t *d, long w,
         }
     }
     free(t);
+}
+
+/* Rendu à demi-définition vers la fenêtre : le pixel (x, y) de d, dans la boîte [x0, y0, x1, y1) de l'image, prend
+   la case ((x + dx) / 2, (y + dy) / 2) de s, ramenée dans les cases [i0, j0, i1, j1) dont le centre est dans
+   l'image ; hors de la boîte, le fond. */
+void depoli_doubler(const uint32_t *s, long sw, uint32_t *d, long w, long h, long dx, long dy, const long *boite,
+                    const long *cases, uint32_t fond, int fils)
+{
+#define BORNE(v, bas, haut) ((v) < (bas) ? (bas) : (v) > (haut) ? (haut) : (v))
+#pragma omp parallel for schedule(static) num_threads(fils)
+    for (long y = 0; y < h; y++) {
+        uint32_t *o = d + y * w;
+        const int dedans = y >= boite[1] && y < boite[3];
+        const long g = dedans ? BORNE(boite[0], 0, w) : w, e = dedans ? BORNE(boite[2], g, w) : w;
+        const uint32_t *l = s + BORNE((y + dy) / 2, cases[1], cases[3] - 1) * sw;
+        for (long x = 0; x < g; x++) o[x] = fond;
+        for (long x = g; x < e; x++) o[x] = l[BORNE((x + dx) / 2, cases[0], cases[2] - 1)];
+        for (long x = e; x < w; x++) o[x] = fond;
+    }
+#undef BORNE
 }

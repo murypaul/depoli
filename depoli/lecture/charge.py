@@ -107,7 +107,7 @@ class Charge:
         """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image.
 
         vite : l'image bouge, une approximation est admise ; `approche` dit alors si c'en est une.
-        lourd : le calcul qui suit a des outils d'analyse ou une différence.
+        lourd : un niveau de plus convient (outils d'analyse, différence, machine lente).
         """
         if self.apercu:
             return Source(self.affichage, self.il, self.premul, *self.apercu)

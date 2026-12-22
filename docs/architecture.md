@@ -48,6 +48,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `fenetre.py` | assemble les composants, porte les commandes, glisser-déposer |
 | `navigation.py` | images affichées, dossier parcouru, demandes aux fils |
 | `vue.py`, `dessin.py` | zone d'image : géométrie, souris, dessin, copie de la vue ; grille, règle, pipette et messages |
+| `finesse.py` | cran d'allègement des rendus en mouvement, d'après leur durée (sans Qt) |
 | `barres.py`, `flottants.py` | barres ; éléments posés sur l'image |
 | `clavier.py`, `menus.py` | raccourcis, menus |
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
@@ -100,12 +101,35 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 
 ## Mouvement et arrêt
 
-Un seul mécanisme, pour les RTI et les outils d'analyse. `Vue.composer` demande un rendu `vite` tant que l'image bouge ou qu'un réglage change ; `image.source(..., vite, lourd)` peut alors rendre une source plus grossière et le dit dans `approche`. La vue redessine exactement 120 ms après l'arrêt (`REPOS`, `affiner`).
+Un seul mécanisme. `Vue.composer` demande un rendu `vite` tant que l'image bouge ou qu'un réglage change ; il peut alors être approché. La vue redessine exactement 120 ms après l'arrêt (`REPOS`, `affiner`).
 
-- **Outils d'analyse** (`lourd` : couleurs décorrélées, contraste local, différence), sous 100 % : un niveau de pyramide de plus (`charge.allege`). Au 1:1 et au-dessus, toujours exact. Sans outil, rien ne change. Fichier lu par zones : de même ; sans niveaux exacts en mémoire ni pyramide dans le fichier, il n'y a rien de plus grossier à lire.
+**Règles fixes**, sur toute machine :
+
+- **Outils d'analyse** (couleurs décorrélées, contraste local, différence), sous 100 % : un niveau de pyramide de plus (`charge.allege`). Fichier lu par zones : de même ; sans niveaux exacts en mémoire ni pyramide dans le fichier, il n'y a rien de plus grossier à lire.
 - **RTI** : coefficients réduits en réduction, et un niveau plus grossier quand le calcul juste approcherait 16 ms.
-- Les statistiques des couleurs décorrélées ne se mesurent que sur un rendu exact.
-- Le seuil de 16 ms de `test_durees.py` porte sur le rendu en mouvement. Le rendu exact à l'arrêt y est affiché sans seuil. Il s'allonge d'environ 20 % quand la machine calcule sans pause depuis plus de 28 s (limite de puissance du processeur).
+
+**Finesse** (`interface/finesse.py`). La vue chronomètre ses rendus en mouvement et en tire un cran pour le suivant :
+
+| Cran | Ajoute |
+|---|---|
+| 0 | rien : les règles fixes |
+| 1 | un niveau de pyramide pour tout rendu réduit |
+| 2 | demi-définition d'écran : un pixel calculé pour 2 x 2 affichés (`rendu._Demi`, `depoli_doubler`) |
+
+- Sous 100 % : crans 0, 1, 2, seuil 22 ms. À 100 % et plus, crans 0 et 2 seulement, seuil 33 ms : un niveau de pyramide n'y ferait rien gagner.
+- Descente quand 2 des 3 derniers rendus dépassent le seuil. Remontée après 1 s au moins, si la durée prévue (gain mesuré à la descente) tient sous 80 % du seuil ; une remontée qui ne tient pas double le délai (60 s au plus). Après 30 s sous le demi-seuil, essai malgré la prévision.
+- Un réglage par combinaison : agrandi ou réduit, disposition, image (type et taille), outils. Il survit au changement d'image de même taille.
+- La grille des blocs part du coin de l'image : les bords ne bougent pas entre mouvement et arrêt, et à un zoom pair les pixels sont identiques.
+- Pas de demi-définition pour un fichier lu par zones sans niveaux en mémoire.
+
+**Jamais d'un rendu approché** : copie de la vue, loupe, statistiques des couleurs décorrélées (le dessin qui les mesure est exact), valeur et couleur relevées sous le pointeur (le relevé attend le rendu exact). Pipette, règle et enregistrement lisent les valeurs du fichier.
+
+Le seuil de 16 ms de `test_durees.py` porte sur le rendu en mouvement. Le rendu exact à l'arrêt y est affiché sans seuil. Il s'allonge d'environ 20 % quand la machine calcule sans pause depuis plus de 28 s (limite de puissance du processeur). Le même fichier vérifie, sur 2 coeurs, 33 ms au plus en médiane en mouvement. Un processeur modeste est plus lent que deux coeurs d'une grosse machine : c'est là que les crans servent.
+
+## Machine modeste
+
+- **Fils** : les coeurs permis au processus (`os.sched_getaffinity`), tous jusqu'à 4, les trois quarts au-delà (`noyau.nombre_de_fils`). Le parcours d'analyse en prend la moitié.
+- **Mémoire** (`memoire.a_l_aise`, sur `MemAvailable`) : une voisine n'est préchargée, et les images quittées ne sont gardées, que s'il reste, au-delà de la réserve de 512 Mio, quatre fois la taille de l'image affichée (512 Mio au moins). Tant que cette taille est inconnue : 2 Gio. Le cache des segments est borné au quart de la mémoire libre. L'image demandée n'est pas concernée.
 
 ## Fils d'exécution
 
@@ -147,7 +171,7 @@ La nouvelle version est construite à côté, essayée (compilation, import, dé
 
 La mise à jour lit `releases/latest` sur l'API de GitHub (User-Agent `depoli`, sans version). Elle exige l'archive `depoli-X.Y.Z.tar.gz` jointe à la version, sur un hôte de GitHub, dont la somme SHA-256 égale le champ `digest`. L'archive n'admet que fichiers et dossiers sous `depoli-X.Y.Z/`. Son `installer.sh` est ensuite lancé ; sa sortie va dans `~/.local/state/depoli/mise-a-jour.log`. Si les dépendances ont changé, `pip` les prend sur PyPI ; `pip` envoie à PyPI sa propre description du système. `INSTALLATION` absent (clone) : recherche seulement.
 
-Publier : numéro dans `depoli/__init__.py`, commit, étiquette `vX.Y.Z`, `outils/archive.sh`, puis joindre l'archive à la version GitHub. Les notes de version s'affichent en texte brut.
+Publier : `CHANGELOG.md` (Keep a Changelog) daté, numéro dans `depoli/__init__.py` (Semantic Versioning), commit, étiquette `vX.Y.Z`, `outils/archive.sh`, puis joindre l'archive à la version GitHub, avec les notes de `outils/notes.sh`. Les notes de version s'affichent en texte brut.
 
 ## RTI
 

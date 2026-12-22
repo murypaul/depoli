@@ -12,6 +12,7 @@ Première version publiée.
 
 - Formats : TIFF 8 et 16 bits (BigTIFF compris), JPEG, PNG, HEIC et HEIF, aperçu JPEG des NEF, RTI (PTM, HSH, Relight).
 - Affichage : un pixel du fichier par pixel d'écran à 100 %, profils ICC du fichier et de l'écran, valeurs lues dans le fichier.
+- Pendant un mouvement, finesse adaptée à la vitesse de la machine ; rendu exact à l'arrêt.
 - Réglages d'affichage : exposition, contraste, négatif, gris, rotation, retournement, grille.
 - Comparaison : côte à côte, rideau vertical ou horizontal, bascule, différence amplifiée ; réglages liés ou propres à chaque image.
 - Analyse : pipette avec CIELAB (D50), règle, loupe, canaux, contraste local, couleurs décorrélées, histogramme, zones écrêtées.

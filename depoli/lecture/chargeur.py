@@ -96,11 +96,19 @@ class Chargeur(Travailleur):
     def _reduire(self):
         """Retire les images les moins utiles jusqu'au budget ; les images affichées restent toujours."""
         total = sum(i.octets for i in self._cache.values())
+        budget = self.budget if self._a_l_aise() else 0
         autres = [c for c in self._cache if c not in self._voulus]
         for chemin in autres + [c for c in reversed(self._voulus[self._gardees:]) if c in self._cache]:
-            if total <= self.budget:
+            if total <= budget:
                 break
             total -= self._cache.pop(chemin).octets
+
+    def _a_l_aise(self):
+        """Vrai si la mémoire libre permet d'autres images que les affichées."""
+        affichees = self._voulus[:self._gardees]
+        if any(c not in self._cache and c not in self._faits for c in affichees):
+            return memoire.a_l_aise()
+        return memoire.a_l_aise(max((self._cache[c].octets for c in affichees if c in self._cache), default=0))
 
     def _suivant(self):
         for rang, chemin in enumerate(self._voulus):
@@ -108,6 +116,8 @@ class Chargeur(Travailleur):
                 # une voisine attend : une image affichée encore en lecture peut être longue
                 if rang >= self._gardees and any(c in self._en_cours and c not in self._courtes
                                                  for c in self._voulus[:self._gardees]):
+                    return None
+                if rang >= self._gardees and chemin not in self._cache and not self._a_l_aise():
                     return None
                 return chemin
         return None

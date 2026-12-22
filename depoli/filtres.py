@@ -49,6 +49,7 @@ class Filtres:
     couleurs: Mesure = None    # couleurs décorrélées demandées
     local: int = 0             # contraste local, dosage de 0 à 100
     canal: int = None          # 0, 1 ou 2 : ce canal seul, en gris
+    echelle: int = 1           # pixels d'écran par pixel calculé, pendant un mouvement
 
     @property
     def a_mesurer(self):
@@ -63,7 +64,7 @@ class Filtres:
     @property
     def rayon(self):
         """Marge à calculer autour de la fenêtre."""
-        return RAYON if self.local else 0
+        return RAYON // self.echelle if self.local else 0
 
     def appliquer(self, codes, grise, provisoire=False, fond=None):
         """codes : la fenêtre et sa marge `rayon`, qui servent de travail. Rend la fenêtre traitée : en

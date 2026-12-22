@@ -9,8 +9,22 @@ import numpy as np
 SOURCES = sorted(Path(__file__).parent.glob('*.c'))
 EN_TETES = sorted(Path(__file__).parent.glob('*.h'))
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 5
-FILS = max(1, (os.cpu_count() or 1) * 3 // 4)
+ABI = 6
+
+
+def coeurs():
+    """Coeurs logiques permis à ce processus."""
+    if hasattr(os, 'sched_getaffinity'):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def nombre_de_fils(n):
+    """Tous jusqu'à 4 coeurs ; au-delà, les trois quarts."""
+    return max(min(n, 4), n * 3 // 4)
+
+
+FILS = nombre_de_fils(coeurs())
 COMMANDE = 'python -m depoli.compiler'
 
 _lib = None
@@ -34,6 +48,7 @@ def bibliotheque():
         lib.depoli_rendu.argtypes = [p, i, i, i, n, n, p, n, p, n, n, p, d, d, p, p, u, p, p, p, p, p, p, i]
         lib.depoli_colorer.argtypes = [p, n, p, i]
         lib.depoli_contraste_local.argtypes = [p, n, n, n, ctypes.c_float, p, p, p, p, u, i]
+        lib.depoli_doubler.argtypes = [p, n, p, n, n, n, n, p, p, u, i]
         lib.depoli_quantifier.argtypes = [p, p, ctypes.c_float, p, n, n, n, u, i]
         lib.depoli_analyse.argtypes = [p, i, i, n, n, p, p, i]
         lib.depoli_reduire.argtypes = [p, n, n, p, i]
@@ -45,7 +60,8 @@ def bibliotheque():
         lib.depoli_eclairer.argtypes = [p, i, n, n, n, n, n, n, p, p, p, p, p, p, i, ctypes.c_float, p, p, i]
         for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer,
                   lib.depoli_copier, lib.depoli_repartir, lib.depoli_reduire_plans, lib.depoli_eclairer,
-                  lib.depoli_colorer, lib.depoli_contraste_local, lib.depoli_quantifier):
+                  lib.depoli_colorer, lib.depoli_contraste_local, lib.depoli_quantifier,
+                  lib.depoli_doubler):
             f.restype = None
         _lib = lib
     return _lib
@@ -149,6 +165,15 @@ def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=
                                 il.shape[1], dst.ctypes.data, w, h, a.ctypes.data, etendue[0], etendue[1],
                                 m.ctypes.data, ol.ctypes.data, fond, fond_lin.ctypes.data,
                                 *(None if t is None else t.ctypes.data for t in tables), fils)
+
+
+def doubler(src, w, h, dx, dy, boite, cases, fond, fils=FILS):
+    """Fenêtre (h, w) depuis son rendu à demi-définition `src` (voir les sources C)."""
+    d = np.empty((h, w), np.uint32)
+    boite, cases = np.array(boite, np.int64), np.array(cases, np.int64)
+    bibliotheque().depoli_doubler(src.ctypes.data, src.shape[1], d.ctypes.data, w, h, dx, dy, boite.ctypes.data,
+                                  cases.ctypes.data, fond, fils)
+    return d
 
 
 def colorer(codes, matrice, fils=FILS):

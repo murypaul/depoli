@@ -6,6 +6,14 @@ from depoli.lecture.erreurs import Illisible
 
 RESERVE = 512 << 20       # mémoire laissée au reste du système
 BUDGET_MAXI = 8 << 30
+FAIBLE = 2 << 30          # mémoire libre sous laquelle rien n'est préchargé tant que la taille est inconnue
+
+
+def a_l_aise(image=None):
+    """Vrai si la mémoire libre permet de garder d'autres images que celle affichée, de `image` octets ; None :
+    taille pas encore connue."""
+    disponible = systeme.memoire_disponible() - RESERVE
+    return disponible >= (FAIBLE if image is None else max(4 * image, RESERVE))
 
 
 def budget_defaut():

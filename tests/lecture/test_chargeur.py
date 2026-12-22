@@ -125,4 +125,5 @@ def test_budget_en_octets(fenetre, qtbot, dix):
 def test_budget_par_defaut():
     total = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
     assert memoire.budget_defaut() == min(total // 4, 8 << 30)
-    assert noyau.FILS == max(1, os.cpu_count() * 3 // 4)    # trois quarts des fils matériels
+    permis = len(os.sched_getaffinity(0))    # tous jusqu'à 4 coeurs, les trois quarts au-delà (E14.4)
+    assert noyau.FILS == max(min(permis, 4), permis * 3 // 4)
