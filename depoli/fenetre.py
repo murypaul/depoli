@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from depoli import analyse, chargeur, lecture, rendu, systeme, textes
+from depoli import analyse, chargeur, lecture, rendu, systeme, textes, zones
 from depoli.icones import icone
 from depoli.panneaux import Aide, Barre, Curseur, Etiquette, Infos, Nom, Rideau, groupe
 from depoli.vue import COTE, DROITE, FACTEUR, FOND_MOYEN, FOND_SOMBRE, GAUCHE, MIROIR_H, MIROIR_V, RIDEAU, Vue
@@ -196,6 +196,8 @@ class Fenetre(QWidget):
         self.chargeur.liste.connect(self._liste_recue, Qt.QueuedConnection)
         self.analyse = analyse.Analyse()
         self.analyse.fini.connect(self._analyse_faite, Qt.QueuedConnection)
+        self.lecteur = zones.Lecteur()
+        self.lecteur.arrive.connect(self._zone_lue, Qt.QueuedConnection)
         self.garder = False
         self.infos_ouvertes = False
 
@@ -357,6 +359,8 @@ class Fenetre(QWidget):
         self.vue.survol.connect(self._pixel)
         self.vue.menu.connect(self.ouvrir_menu)
         self.vue.actif_change.connect(self._actif_change)
+        self.vue.lecteur = self.lecteur
+        self.vue.lecture_change.connect(self._renseigner, Qt.QueuedConnection)
         self.etiquettes = [Etiquette(self.vue, lambda k=k: self.vue.activer(k), lambda k=k: self.changer(k))
                            for k in (0, 1)]
         self.rideau = Rideau(self.vue)
@@ -495,6 +499,21 @@ class Fenetre(QWidget):
     def _afficher(self, image, k):
         self.vue.montrer(image, k)
         self._renseigner()
+
+    def _zone_lue(self, image):
+        for k in self.vue.cotes():
+            if self.vue.images[k] is image and image.erreur:
+                self.vue.vider(textes.ILLISIBLE.format(os.path.basename(image.chemin),
+                                                       textes.DEFECTUEUX.format(image.erreur)), k)
+                self._renseigner()
+            elif self.vue.images[k] is image:
+                self.vue.actualiser()
+
+    def _abandonner(self):
+        """Arrête les lectures et calculs des images qui ne sont plus à l'écran."""
+        montrees = [i for i in self.vue.images if i is not None]
+        self.lecteur.garder(montrees)
+        self.analyse.garder(montrees)
 
     def _liste_recue(self, chemin, images):
         utiles = {os.path.dirname(c) for c in self.chemins if c}
@@ -638,20 +657,28 @@ class Fenetre(QWidget):
         self._renseigner()
 
     def _analyser(self):
-        """Demande l'histogramme et les zones écrêtées quand ils sont à montrer."""
+        """Demande l'histogramme et les zones écrêtées quand ils sont à montrer.
+
+        Image lue par zones : toujours, pour ses niveaux réduits exacts. Aperçu : rien, l'image complète suit."""
         a = self.vue.actif
         cotes = (a, 1 - a) if self.vue.ecretage else (a,) if self.infos_ouvertes else ()
-        for i in (self.vue.images[k] for k in cotes):
-            if i is not None and i.marques is None:
+        voulues = [self.vue.images[k] for k in cotes]
+        voulues += [i for i in self.vue.images if isinstance(i, zones.ImageZones)]
+        for i in voulues:
+            if i is not None and not i.apercu and i.marques is None:
                 self.analyse.demander(i)
 
     def _analyse_faite(self, image, reussie):
         if image not in self.vue.images:
             return
-        if not reussie:
+        if isinstance(image, zones.ImageZones):
+            if image.erreur:
+                self._zone_lue(image)
+                return
+        elif not reussie:
             self.legende.dire(textes.MEMOIRE)
             return
-        if self.vue.ecretage:
+        if self.vue.ecretage or isinstance(image, zones.ImageZones):
             self.vue.actualiser()
         self._renseigner()
 
@@ -719,8 +746,17 @@ class Fenetre(QWidget):
         self.position.setText(f'{self.images.index(self.courant) + 1} / {len(self.images)}' if connue else '')
 
     def _renseigner(self):
+        self._abandonner()
         i = self.vue.image
         mentions = []
+        montrees = [x for x in self.vue.images if x is not None]
+        etats = [getattr(x, 'etat', (False, False)) for x in montrees]    # (zone attendue, niveau approché)
+        if any(x.apercu for x in montrees) or any(e[1] for e in etats):
+            mentions.append(textes.APERCU)
+        if any(e[0] for e in etats):
+            mentions.append(textes.LECTURE)
+        if any(x.nef for x in montrees):
+            mentions.append(textes.APERCU_NEF)
         if i is None:
             self.dimensions.setText('')
             self.pages.setText('')
@@ -745,8 +781,13 @@ class Fenetre(QWidget):
         legende = ''
         affichees = [x for x in self.vue.images if x is not None]
         if affichees and self.vue.ecretage:
-            calcul = any(x.marques is None for x in affichees)
-            legende = textes.CALCUL if calcul else textes.LEGENDE_ECRETEES
+            sans = [x for x in affichees if x.marques is None]
+            if not sans:
+                legende = textes.LEGENDE_ECRETEES
+            elif all(getattr(x, 'indisponible', False) for x in sans):
+                legende = textes.ECRETEES_ABSENTES
+            else:
+                legende = textes.CALCUL
         self.legende.dire(legende)
         self.legende.setVisible(bool(legende))
         self._ranger_etat()
@@ -790,6 +831,8 @@ class Fenetre(QWidget):
             texte = textes.PIXEL_RVB.format(p['x'], p['y'], *v[:3])
         if len(v) in (2, 4):
             texte += textes.ALPHA.format(v[-1])
+        if p['nef']:
+            texte = textes.PIXEL_NEF.format(texte)
         self.pixel.setText(texte)
         self.teinte.setStyleSheet(f'background: #{p["couleur"]:06x}; border: 1px solid #464646; border-radius: 3px;')
 
@@ -1041,6 +1084,11 @@ class Fenetre(QWidget):
         if not self.windowState() & (Qt.WindowFullScreen | Qt.WindowMaximized):
             self.preferences.setValue('taille', self.size())
         QApplication.instance().removeEventFilter(self)
+        self.arreter()
+        super().closeEvent(e)
+
+    def arreter(self):
+        """Arrête les fils de lecture et de calcul."""
         self.chargeur.arreter()
         self.analyse.arreter()
-        super().closeEvent(e)
+        self.lecteur.arreter()

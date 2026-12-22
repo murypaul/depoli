@@ -55,6 +55,12 @@ SRGB = Profil('sRGB', 'RGB ', np.array([[0.436066, 0.385147, 0.143066],
                                         [0.013916, 0.097076, 0.714096]]), (_SRGB_COURBE,) * 3)
 
 
+_ADOBE_COURBE = Courbe('gamma', 563 / 256)
+ADOBE_RGB = Profil('Adobe RGB (1998)', 'RGB ', np.array([[0.609741, 0.205276, 0.149185],
+                                                         [0.311111, 0.625671, 0.063217],
+                                                         [0.019470, 0.060867, 0.744568]]), (_ADOBE_COURBE,) * 3)
+
+
 class ProfilIllisible(ValueError):
     pass
 

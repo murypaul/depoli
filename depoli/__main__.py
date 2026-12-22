@@ -34,8 +34,7 @@ def main():
         boite.exec()
         return 1
     code = app.exec()
-    fenetre.chargeur.arreter()
-    fenetre.analyse.arreter()
+    fenetre.arreter()
     return code
 
 

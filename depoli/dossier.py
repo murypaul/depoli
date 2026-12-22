@@ -3,7 +3,7 @@ import os
 import re
 import unicodedata
 
-EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png')
+EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.nef')
 
 
 def _naturel(texte):

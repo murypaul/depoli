@@ -75,9 +75,12 @@ def marquer(marques, a, etendue, dst, couleurs, fils=FILS):
                                   etendue[0], etendue[1], c.ctypes.data, fils)
 
 
-def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=None, kl=None, fils=FILS):
+def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=None, kl=None, fils=FILS,
+          coin=(0, 0)):
     """Remplit dst (h, w) en 0xffRRGGBB. a : écran vers pixels de px ; etendue : (largeur, hauteur) de l'image.
 
+    coin : (x0, y0) si px est la zone de l'image qui commence là ; a et etendue restent ceux de l'image. Le
+    calcul est le même au bit près ; la zone doit contenir tous les pixels que la fenêtre touche.
     olc : None pour le chemin neutre (ol indexé par la lumière), sinon chemin réglé (tables indexées par sa racine).
     """
     H, W, nc = px.shape
@@ -85,7 +88,9 @@ def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=
     a = np.ascontiguousarray(a, np.float64)
     m = np.ascontiguousarray(m, np.float32)
     fond_lin = np.ascontiguousarray(fond_lin, np.float32)
-    bibliotheque().depoli_rendu(px.ctypes.data, px.dtype == np.uint16, nc, premul, W, H, il.ctypes.data,
+    # W sert de pas entre les lignes : le pointeur est reculé pour que (x0, y0) tombe sur le début de px
+    base = px.ctypes.data - (coin[1] * W + coin[0]) * nc * px.dtype.itemsize
+    bibliotheque().depoli_rendu(base, px.dtype == np.uint16, nc, premul, W, H + coin[1], il.ctypes.data,
                                 il.shape[1], dst.ctypes.data, w, h, a.ctypes.data, etendue[0], etendue[1],
                                 m.ctypes.data, ol.ctypes.data, fond, fond_lin.ctypes.data,
                                 *(None if t is None else t.ctypes.data for t in (neg, olc, kl)), fils)

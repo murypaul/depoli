@@ -13,6 +13,26 @@ else:    # X11 et Wayland : codes XKB
     CODES_UN, CODES_ZERO, PAVE = {10, 87}, {19, 90}, {87, 90}
 
 
+def memoire_disponible():
+    """Octets qu'un programme peut encore prendre sans pousser le système à échanger."""
+    if sys.platform == 'win32':
+        class Etat(ctypes.Structure):
+            _fields_ = [('taille', ctypes.c_ulong), ('charge', ctypes.c_ulong),
+                        *((n, ctypes.c_ulonglong) for n in ('total', 'libre', 't2', 'l2', 't3', 'l3', 'l4'))]
+
+        etat = Etat(taille=ctypes.sizeof(Etat))
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(etat))
+        return etat.libre
+    try:
+        with open('/proc/meminfo') as f:
+            for ligne in f:
+                if ligne.startswith('MemAvailable:'):
+                    return int(ligne.split()[1]) * 1024
+    except OSError:
+        pass
+    return 1 << 62    # inconnue : ne rien refuser
+
+
 def profil_ecran(ecran):
     """(octets du profil ICC de l'écran Qt, source : 'colord' ou 'X11'), ou None."""
     if not sys.platform.startswith('linux'):

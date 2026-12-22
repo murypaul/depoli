@@ -9,7 +9,7 @@ from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from depoli import rendu, textes
+from depoli import rendu, textes, zones
 
 FOND_MOYEN, FOND_SOMBRE = 0x77, 0x1e
 ZOOM_MAXI = 32.0
@@ -40,6 +40,8 @@ class Vue(QWidget):
     survol = Signal(object)         # dict du pixel sous le pointeur, ou None
     menu = Signal(QPointF, QPoint)  # position dans la vue, position à l'écran
     actif_change = Signal()         # l'autre côté devient actif
+    lecture_change = Signal()       # une zone attend son segment, ou ne l'attend plus
+    lecteur = None                  # lit les segments des images montrées par zones
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,6 +56,7 @@ class Vue(QWidget):
         self.reglages = rendu.NEUTRE
         self.ecretage = False
         self.grille, self.colonnes, self.rangees = False, 6, 4
+        self._etats = []
         self._frac = (0.0, 0.0)    # décalage du widget par rapport à la grille physique
         self._tampon = self._cle = None
         self._pointeur = None
@@ -202,6 +205,8 @@ class Vue(QWidget):
         """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         k = self.actif if k is None else k
         self.images[k], self.messages[k] = image, ''
+        if isinstance(image, zones.ImageZones):
+            image.lecteur = self.lecteur
         self._referer(self.dims(self.ref))
         self._actualiser()
 
@@ -385,14 +390,16 @@ class Vue(QWidget):
             return None
         k = self.cote_sous(pos)
         image, s0 = self.images[k], self.volet(k)[2]
+        valeurs = image.valeur(*p)
+        if valeurs is None:    # pas encore lu : aucune valeur approchée
+            return None
         bx, by = self.pixel_ecran(pos)
         bx -= s0
         tampon = self.composer()[k]
         if not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
         x, y = image.coordonnees_fichier(*p)
-        return {'x': x, 'y': y, 'valeurs': [int(v) for v in image.valeurs[p[1], p[0]]],
-                'couleur': int(tampon[by, bx]) & 0xffffff}
+        return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef}
 
     def _signaler(self):
         self.survol.emit(None if self._pointeur is None else self.lire(self._pointeur))
@@ -407,8 +414,11 @@ class Vue(QWidget):
             for k in self.cotes():
                 image, (_, _, s0, s1) = self.images[k], self.volet(k)
                 self._tampon.append(None if image is None else rendu.rendre(
-                    image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, self.reglages,
-                    image.marques if self.ecretage else None))
+                    image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, self.reglages, self.ecretage))
+            etats = [getattr(i, 'etat', (False, False)) for i in self.images]
+            if etats != self._etats:
+                self._etats = etats
+                self.lecture_change.emit()
         return self._tampon
 
     def rect_cote(self, k):

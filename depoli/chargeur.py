@@ -7,7 +7,15 @@ from PySide6.QtCore import QObject, Signal
 
 from depoli import dossier, lecture
 
-PLAFOND = 8 << 30
+PLAFOND = lecture.BUDGET_MAXI
+
+
+class Suivi(threading.Event):
+    """L'abandon d'un chargement, et ce que la lecture peut demander à celui qui l'attend."""
+
+    def __init__(self, budget, publier, liberer):
+        super().__init__()
+        self.budget, self.publier, self.liberer = budget, publier, liberer
 
 
 def budget_defaut():
@@ -26,7 +34,9 @@ class Chargeur(QObject):
         self._verrou = threading.Condition()
         self._cache = OrderedDict()     # chemin -> Charge
         self._voulus = []               # courante d'abord
-        self._en_cours = {}             # chemin -> Event d'abandon
+        self._en_cours = {}             # chemin -> Suivi (abandon)
+        self._apercus = {}              # chemin -> aperçu d'une image encore en lecture
+        self._courtes = set()           # images affichées en lecture dont la voisine peut suivre
         self._faits = set()             # traités depuis la dernière demande
         self._gardees = 1             # en tête de _voulus : les images affichées
         self._a_lister = []           # deux au plus, une par image affichée
@@ -46,11 +56,14 @@ class Chargeur(QObject):
             self._voulus = list(dict.fromkeys([*affichees, *voisines]))
             self._faits.clear()
             for chemin, abandon in self._en_cours.items():
-                if chemin not in self._voulus:
+                # une lecture longue ne continue que pour une image affichée
+                if chemin not in self._voulus or chemin not in affichees and chemin not in self._courtes:
                     abandon.set()
             image = self._cache.get(courante)
             if image is not None:
                 self._cache.move_to_end(courante)
+            else:
+                image = self._apercus.get(courante)
             self._reduire()
             self._verrou.notify_all()
             return image
@@ -66,9 +79,9 @@ class Chargeur(QObject):
             return chemin in self._cache
 
     def image(self, chemin):
-        """L'image déjà en mémoire, ou None."""
+        """L'image déjà en mémoire, ou son aperçu, ou None."""
         with self._verrou:
-            return self._cache.get(chemin)
+            return self._cache.get(chemin) or self._apercus.get(chemin)
 
     def occupe(self):
         with self._verrou:
@@ -87,6 +100,7 @@ class Chargeur(QObject):
         for f in self._fils:
             f.join(timeout=10)
         self._cache.clear()
+        self._apercus.clear()
 
     # sous verrou
     def _reduire(self):
@@ -99,10 +113,33 @@ class Chargeur(QObject):
             total -= self._cache.pop(chemin).octets
 
     def _suivant(self):
-        for chemin in self._voulus:
+        for rang, chemin in enumerate(self._voulus):
             if chemin not in self._faits and chemin not in self._en_cours:
+                # une voisine attend : une image affichée encore en lecture peut être longue
+                if rang >= self._gardees and any(c in self._en_cours and c not in self._courtes
+                                                 for c in self._voulus[:self._gardees]):
+                    return None
                 return chemin
         return None
+
+    def _publier(self, chemin, abandon, image):
+        with self._verrou:
+            if abandon.is_set() or chemin not in self._voulus or self._arret:
+                return
+            self._apercus[chemin] = image
+        self.charge.emit(chemin, image)
+
+    def _liberer(self):
+        with self._verrou:
+            for chemin in [c for c in self._cache if c not in self._voulus[:self._gardees]]:
+                del self._cache[chemin]
+
+    @staticmethod
+    def _taille(chemin):
+        try:
+            return os.stat(chemin).st_size
+        except OSError:
+            return 0
 
     def _travailler(self):
         while True:
@@ -112,11 +149,21 @@ class Chargeur(QObject):
                 if self._arret:
                     return
                 chemin = self._suivant()
-                abandon = self._en_cours[chemin] = threading.Event()
+                abandon = self._en_cours[chemin] = Suivi(self.budget, None, self._liberer)
+                abandon.publier = lambda i, c=chemin, a=abandon: self._publier(c, a, i)
+                self._courtes.discard(chemin)
                 connue = self._cache.get(chemin)
-            resultat = None
+                voisine = chemin not in self._voulus[:self._gardees]
+            resultat, saute = None, False
             try:
-                if connue is None or self._perimee(connue):
+                longue = self._taille(chemin) >= lecture.LONG
+                if not longue:
+                    with self._verrou:
+                        self._courtes.add(chemin)
+                        self._verrou.notify_all()
+                # une voisine longue à lire n'est pas préchargée : elle occuperait le réseau
+                saute = voisine and longue
+                if not saute and (connue is None or self._perimee(connue)):
                     resultat = self._lire(chemin, abandon)
             except lecture.Annule:
                 pass
@@ -124,7 +171,9 @@ class Chargeur(QObject):
                 resultat = e if isinstance(e, lecture.Illisible) else lecture.Illisible(str(e))
             with self._verrou:
                 del self._en_cours[chemin]
+                self._apercus.pop(chemin, None)
                 utile = chemin in self._voulus and not abandon.is_set()
+                utile &= not (saute and chemin in self._voulus[:self._gardees])    # devenue l'image demandée
                 if utile:
                     self._faits.add(chemin)
                     if isinstance(resultat, lecture.Charge):

@@ -153,12 +153,13 @@ class Histogramme(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.valeurs = None
+        self.valeurs, self.attente = None, ''
         self.setFixedHeight(84)
         self.setAccessibleName(textes.HISTOGRAMME)
 
-    def montrer(self, valeurs):
-        self.valeurs = valeurs
+    def montrer(self, valeurs, attente=''):
+        """attente : texte à la place de l'histogramme tant qu'il manque."""
+        self.valeurs, self.attente = valeurs, attente
         self.update()
 
     def paintEvent(self, _):
@@ -168,6 +169,8 @@ class Histogramme(QWidget):
         p.setBrush(QColor('#1e1e1e'))
         p.drawRoundedRect(self.rect(), 5, 5)
         if self.valeurs is None:
+            p.setPen(QColor('#b8b8b8'))
+            p.drawText(self.rect().adjusted(6, 0, -6, 0), Qt.AlignCenter | Qt.TextWordWrap, self.attente)
             return
         # les extrêmes ne fixent pas l'échelle : un fond noir écraserait le reste
         sommet = self.valeurs[:, 4:-4].max() or self.valeurs.max() or 1
@@ -200,12 +203,17 @@ def lignes(image, ecran):
         moniteur = textes.SANS_PROFIL_ECRAN
     else:
         moniteur = textes.PROFIL_SOURCE.format(ecran.nom, ecran.source) if ecran.source else ecran.nom
+    format_ = image.format
+    if image.nef:
+        format_ = textes.FORMAT_NEF
+        if not image.sans_profil:
+            profil = textes.PROFIL_APPAREIL.format(image.profil.nom)
     resultat = [
         (textes.FICHIER, os.path.basename(image.chemin)),
         (textes.DIMENSIONS, f'{L} × {H}'),
         (textes.DEFINITION, textes.MPX.format(_nombre(L * H / 1e6))),
         (textes.PROFONDEUR_LIGNE, textes.PAR_CANAL.format(image.bits)),
-        (textes.FORMAT_LIGNE, image.format),
+        (textes.FORMAT_LIGNE, format_),
         (textes.COMPRESSION, image.compression),
         (textes.POIDS, textes.MO.format(_nombre(image.signature[1] / 1e6))),
         (textes.PROFIL_FICHIER, profil),
@@ -252,7 +260,10 @@ class Infos(QScrollArea):
         self.lignes = []
 
     def montrer(self, image, ecran):
-        self.histogramme.montrer(None if image is None else image.histogramme)
+        attente = ''
+        if image is not None:
+            attente = textes.HISTOGRAMME_ABSENT if getattr(image, 'indisponible', False) else textes.CALCUL
+        self.histogramme.montrer(None if image is None else image.histogramme, attente)
         nouvelles = [] if image is None else lignes(image, ecran)
         if nouvelles == self.lignes:
             return

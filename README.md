@@ -1,6 +1,6 @@
 # Dépoli
 
-Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG. Comparaison de deux images, côte à côte ou en rideau. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF. Comparaison de deux images, côte à côte ou en rideau. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
 
 ## Installer
 
@@ -58,10 +58,17 @@ python3 -m venv .venv
 | Rideau, quand la ligne a le clavier (Tab) | Gauche, Droite |
 | Ouvrir | Ctrl+O |
 
+## Très gros fichiers
+
+- Fichier de plus de 256 Mio : aperçu marqué « Aperçu » (un pixel du fichier sur quelques-uns), puis l'image complète. Il n'est pas préchargé comme voisine.
+- TIFF tuilé ou pyramidal plus grand que le budget de mémoire (quart de la mémoire, 8 Gio au plus) : lu par zones.
+- Image qui ne tient pas dans la mémoire disponible, sans tuiles ni pyramide : message chiffré.
+
 ## Tester
 
 ```
 .venv/bin/pytest            # toute la suite, sans fenêtre
 .venv/bin/pytest -s -k n0   # durées affichées
 .venv/bin/ruff check .
+.venv/bin/python tests/mesures_reelles.py nef nas24   # fichiers réels, hors de la suite (voir le script)
 ```

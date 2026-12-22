@@ -1,6 +1,6 @@
 # Carte du code
 
-Lots 1 à 3. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
+Lots 1 à 4. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 
 | Fichier | Rôle |
 |---|---|
@@ -8,7 +8,9 @@ Lots 1 à 3. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 | `depoli/noyau.py`, `compiler.py` | chargement ctypes, compilation |
 | `depoli/rendu.py` | niveau de pyramide, profil d'écran (`Ecran`, tables des réglages), `Reglages`, `rendre()` |
 | `depoli/couleur.py` | profils ICC à matrice, tables, lcms pour les profils à tables |
-| `depoli/lecture.py` | TIFF, JPEG, PNG, orientation, pyramide, causes d'échec (`Charge`) |
+| `depoli/lecture.py` | TIFF, JPEG, PNG, NEF, orientation, pyramide, causes d'échec, aperçu et mémoire requise (`Charge`, `Source`) |
+| `depoli/segments.py` | TIFF bande par bande ou tuile par tuile : lecture au fil de l'eau, zone, lignes d'aperçu |
+| `depoli/zones.py` | TIFF lu par zones : `ImageZones`, fil `Lecteur`, niveaux exacts calculés en fond |
 | `depoli/chargeur.py` | fils de lecture : priorités, abandon, préchargement, budget, liste du dossier |
 | `depoli/dossier.py` | tri naturel |
 | `depoli/vue.py` | une ou deux images : volets, géométrie en pixels physiques, souris, dessin, valeur sous le pointeur, orientation d'affichage, grille |
@@ -37,6 +39,17 @@ Zones écrêtées : marques par pixel (valeurs du fichier), pyramide par maximum
 
 Moyenne de surface jusqu'à un pas de 2 pixels : poids calculés une fois par colonne et par ligne (`ligne_reduite`), mêmes sommes que le chemin général.
 
+## Très gros fichiers
+
+Le noyau lit toujours un tableau contigu, décrit par `Charge.source(a, largeur, hauteur)` : pixels, table d'entrée, réduction (`ex`, `ey`) et coin (`x0`, `y0`) quand ce n'est qu'une zone. `noyau.rendu` recule le pointeur de ce coin : le calcul est celui de l'image entière, au bit près.
+
+- Seuils (`lecture.py`) : `DIRECT` 48 Mio, un TIFF se décode pendant qu'il se lit ; `LONG` 256 Mio, aperçu d'abord et pas de préchargement.
+- Aperçu : une ligne sur n (ou un niveau de la pyramide), publié par le chargeur avant l'image ; ni valeur sous le pointeur, ni analyse.
+- Zones : TIFF tuilé ou pyramidal dont l'image dépasse le budget. Niveau de fond gardé en entier, segments lus par `Lecteur`, fond agrandi à la place des absents.
+- Niveaux réduits : ceux du fichier ne sont pas forcément réduits en lumière linéaire (mention « Aperçu ») ; `ImageZones.calculer` les refait, avec les marques d'écrêtage et l'histogramme.
+- Mémoire : `lecture.exiger` avant toute allocation, sur `MemAvailable`.
+- NEF : plus grand JPEG intégré, orientation du NEF, espace de couleur lu dans les notes Nikon.
+
 ## Comparaison
 
 Une seule `Vue`, deux images (`images`, côtés 0 et 1), un côté actif. Zoom, centre, orientation et réglages sont uniques. Le centre est tenu en pixels de l'image de référence (le côté actif, sinon l'autre) ; l'autre image reçoit la même fraction.
@@ -52,5 +65,6 @@ Fenêtre : `chemins` par côté, une liste d'images par dossier affiché, les de
 - `Vue._frac` : décalage du widget sur la grille physique, relevé au dessin ; il sert au dessin et au pointeur.
 - Une image n'est affichée que d'un côté dont le chemin est le sien (`Fenetre._recu`).
 - Orientation appliquée dans `lecture.orienter` seulement ; les coordonnées affichées sont celles du fichier.
+- Aucun segment n'est lu par le fil de l'interface.
 - Réglages à zéro : sortie identique octet à octet à celle du chemin neutre.
 - Une tonalité nouvelle se prouve contre `tests/reference.chaine`, écrite à part.
