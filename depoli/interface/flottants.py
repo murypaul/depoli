@@ -37,7 +37,11 @@ class Flottants(QObject):
         self.avis = Avis(vue, lambda: fenetre.copies.ecriture.annuler())
         self._creer_grille()
         self.lampe = Lampe(vue)
-        for w in (self.puce, self.pas, self.lampe):
+        # sous le message d'un fichier qui ne s'affiche pas
+        self.b_rapide = bouton(textes.COPIE_MENU, lambda: fenetre.copies.ouvrir(), nom='plein_texte')
+        self.b_rapide.setParent(vue)
+        self.b_rapide.setCursor(Qt.ArrowCursor)
+        for w in (self.puce, self.pas, self.lampe, self.b_rapide):
             flottant(w)
             w.hide()
         for w in (vue, self.puce, self.pas, self.avis, self.lampe):
@@ -89,6 +93,7 @@ class Flottants(QObject):
             self.lampe.montrer(v)
         self.lampe.setVisible(eclaire and not plein)
         self.pas.setVisible(v.ref is not None and v.grille and not plein)
+        self.b_rapide.setVisible(v.hors[v.actif] is not None and self.fenetre.copies.possible())
 
     def placer(self):
         v = self.vue
@@ -97,6 +102,9 @@ class Flottants(QObject):
         self.avis.adjustSize()
         self.avis.move(12, self.puce.y() + self.puce.height() + 8 if self.puce.isVisibleTo(v) else 12)
         self.pas.adjustSize()
+        self.b_rapide.adjustSize()
+        cote = v.rect_cote(v.actif) if v.mode else v.rect()
+        self.b_rapide.move(round(cote.x() + (cote.width() - self.b_rapide.width()) / 2), v.height() // 2 + 62)
         self.lampe.adjustSize()
         self.lampe.move(v.width() - self.lampe.width() - 12, 12)
         self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)

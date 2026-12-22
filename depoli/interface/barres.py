@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 from depoli import textes
 from depoli.interface.vue import COTE, RIDEAU
 from depoli.interface.widgets import Curseur, Nom, bouton, discret, groupe
-from depoli.lecture import rti
+from depoli.lecture import rti, zones
 from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V
 
 PLACE_PIXEL = 320    # largeur réservée à la valeur du pixel dans la barre d'état
@@ -259,7 +259,7 @@ class BarreEtat(QWidget):
         i = vue.image
         mentions = []
         montrees = [x for x in vue.images if x is not None]
-        etats = [getattr(x, 'etat', (False, False)) for x in montrees]    # (zone attendue, niveau approché)
+        etats = [getattr(x, 'etat', (False, False)) for x in montrees]    # (zone attendue, niveau approché, ...)
         if any(x.apercu for x in montrees) or any(e[1] for e in etats):
             mentions.append(textes.APERCU)
         if any(e[0] for e in etats):
@@ -300,11 +300,23 @@ class BarreEtat(QWidget):
         affichees = [vue.images[k] for k in cotes if not isinstance(vue.images[k], rti.Rti)]
         if not affichees:
             return textes.ECRETEES_RTI if cotes else ''
-        sans = [x for x in affichees if x.marques is None]
-        if not sans:
-            return textes.LEGENDE_ECRETEES
-        if all(getattr(x, 'indisponible', False) for x in sans):
+        # une image lue par zones dit ce que sa fenêtre porte (etat) ; une image entière, si ses marques sont là
+        absentes, blocs = [], 0
+        for x in affichees:
+            if isinstance(x, zones.ImageZones):
+                marquage = x.etat[2]
+                if marquage == 0:
+                    absentes.append(x)
+                blocs = max(blocs, marquage or 0)
+            elif x.marques is None:
+                absentes.append(x)
+        if not absentes:
+            return textes.LEGENDE_BLOCS.format(blocs) if blocs else textes.LEGENDE_ECRETEES
+        if all(getattr(x, 'indisponible', False) for x in absentes):
             return textes.ECRETEES_ABSENTES
+        x = absentes[0]
+        if isinstance(x, zones.ImageZones) and not x.complet:
+            return textes.ECRETEES_CALCUL.format(x.avancement) if x.demandee else textes.ECRETEES_NON_CALCULEES
         return textes.CALCUL
 
     def ranger(self, vue, largeur):

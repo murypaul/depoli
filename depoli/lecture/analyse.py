@@ -1,5 +1,6 @@
 """Zones écrêtées et histogramme des valeurs du fichier, hors du fil de l'interface."""
 import threading
+from functools import partial
 
 from PySide6.QtCore import Signal
 
@@ -27,6 +28,7 @@ def analyser(image, annule=None):
 
 class Analyse(Travailleur):
     fini = Signal(object, bool)    # image, réussite
+    avance = Signal(object)        # image dont le parcours a avancé d'un pour cent
 
     def __init__(self):
         super().__init__()
@@ -36,16 +38,33 @@ class Analyse(Travailleur):
 
     def demander(self, image):
         with self._verrou:
-            if image.marques is None and not getattr(image, 'indisponible', False) and image is not self._en_cours:
+            en_cours = image is self._en_cours and not self._abandon.is_set()
+            if image.marques is None and not getattr(image, 'indisponible', False) and not en_cours:
                 self._voulues = [i for i in self._voulues if i is not image][-1:] + [image]
                 self._verrou.notify_all()
 
     def garder(self, images):
         """Abandonne le calcul des images qui ne sont plus montrées."""
         with self._verrou:
-            self._voulues = [i for i in self._voulues if i in images]
-            if self._en_cours is not None and self._en_cours not in images:
-                self._abandon.set()
+            for image in [*self._voulues, self._en_cours]:
+                if image is not None and image not in images:
+                    self._lacher(image)
+
+    def annuler(self, image):
+        with self._verrou:
+            self._lacher(image)
+
+    def _lacher(self, image):    # sous verrou
+        image.demandee, image.avancement = False, 0
+        self._voulues = [i for i in self._voulues if i is not image]
+        if image is self._en_cours:
+            self._abandon.set()
+
+    def _avancer(self, image, abandon, part):
+        pour_cent = int(part * 100)
+        if pour_cent != image.avancement and not abandon.is_set():
+            image.avancement = pour_cent
+            self.avance.emit(image)
 
     def occupe(self):
         with self._verrou:
@@ -65,6 +84,7 @@ class Analyse(Travailleur):
                 abandon = self._abandon = threading.Event()
             try:
                 if isinstance(image, zones.ImageZones):
+                    abandon.avancer = partial(self._avancer, image, abandon)
                     analyser(image, abandon)
                 else:
                     analyser(image)

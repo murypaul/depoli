@@ -3,9 +3,12 @@
 Fichier provisoire créé en exclusivité dans le dossier d'arrivée, relu, puis mis en place sans jamais
 écraser. Aucun chemin existant n'est ouvert en écriture."""
 import errno
+import math
 import os
 import secrets
+import shutil
 import struct
+import tempfile
 import unicodedata
 import zlib
 from collections import deque
@@ -23,6 +26,7 @@ from depoli.orientation import DROIT, couchee, orienter, poser
 
 BANDE = 1 << 20          # octets visés par bande du fichier écrit
 NIVEAU = 6               # deflate
+TUILE = 512              # côté des tuiles d'une copie à ouverture rapide
 SUFFIXES = ('.tif', '.tiff')
 PROVISOIRE = '.{}.depoli-{}.partiel'
 
@@ -103,12 +107,19 @@ def _intact(image):
 
 def _pixels(image, annule):
     """Valeurs du fichier, orientées, pleine définition."""
-    if not isinstance(image, zones.ImageZones):
+    if not isinstance(image, zones.HorsMemoire):
         return image.valeurs
     plan = image.plans[0]
     besoin = plan.largeur * plan.hauteur * plan.canaux * plan.dtype.itemsize
     memoire.exiger(besoin * (2 if image.orientation != 1 else 1))
     return orienter(plan.lire(image.fd, 0, 0, plan.largeur, plan.hauteur, annule), image.orientation)
+
+
+def _inverses(courbes):
+    """Courbes inverses : de la racine de la lumière (65536 entrées) au code, de 0 à 1."""
+    x = np.linspace(0, 1, 1 << 20)
+    racines = np.linspace(0, 1, 65536) ** 2
+    return np.array([np.interp(racines, np.maximum.accumulate(c(x)), x) for c in courbes])
 
 
 def tonalite(image, reglages, inverse=False, assoc=False):
@@ -123,10 +134,7 @@ def tonalite(image, reglages, inverse=False, assoc=False):
     il = np.array([c(codes) for c in image.profil.courbes])
     if reglages.negatif:
         il = couleur.SRGB.courbes[0](1 - np.clip(couleur.srgb_code(il), 0, 1))
-    # courbe inverse : racine de la lumière vers code
-    x = np.linspace(0, 1, 1 << 20)
-    racines = np.linspace(0, 1, 65536) ** 2
-    ol = np.array([np.interp(racines, np.maximum.accumulate(c(x)), x) for c in image.profil.courbes])
+    ol = _inverses(image.profil.courbes)
     k = couleur.facteur_contraste(reglages.contraste) if reglages.contraste else 1.0
     vers = np.linalg.solve(couleur.SRGB.matrice, image.matrice)
     lum = couleur.luminance(image.matrice) if reglages.gris else None
@@ -225,6 +233,13 @@ def _sous_repertoires(f, source):
         f.write(struct.pack('<HHQQ', balise, 16, 1, fin) if gros else struct.pack('<HHII', balise, 4, 1, fin))
 
 
+def _compresser(b):
+    """Prédicteur horizontal (différence avec le pixel de gauche), puis deflate."""
+    ecart = b.copy()
+    ecart[:, 1:] -= b[:, :-1]
+    return imagecodecs.zlib_encode(ecart, NIVEAU)
+
+
 def _ecrire(f, a, transformer, champs, icc, annule):
     """Écrit la page, bandes compressées en parallèle ; rend la somme de contrôle de chaque bande."""
     h, w, c = a.shape
@@ -236,10 +251,7 @@ def _ecrire(f, a, transformer, champs, icc, annule):
         b = np.ascontiguousarray(a[y:y + rangees])
         if transformer:
             b = transformer(b)
-        somme = zlib.crc32(b)
-        ecart = b.copy()    # prédicteur horizontal : différence avec le pixel de gauche
-        ecart[:, 1:] -= b[:, :-1]
-        return somme, imagecodecs.zlib_encode(ecart, NIVEAU)
+        return zlib.crc32(b), _compresser(b)
 
     def compressees():
         with ThreadPoolExecutor(noyau.FILS) as ouvriers:
@@ -272,27 +284,235 @@ def _ecrire(f, a, transformer, champs, icc, annule):
     return sommes
 
 
-def _verifier_copie(chemin, forme, dtype, icc, sommes, annule):
-    """Relit le fichier provisoire : dimensions, profil, orientation et chaque bande."""
+# copie à ouverture rapide : tuiles et pyramide, écrites au fil de la lecture
+def _morceaux(image, pose, annule):
+    """((h, w, c) écrits, type, blocs de rangées dans l'ordre d'écriture)."""
+    if isinstance(image, zones.HorsMemoire):
+        if image.empeche_copie(pose):
+            raise Echec(image.empeche_copie(pose))
+        plan = image.plans[0]
+        travers = image.en_travers(pose)
+        if not travers or plan.tuile:
+            return _lus(image, plan, pose, plan.sw if travers else plan.sh, annule)
+    a = poser(_pixels(image, annule), pose)
+    return a.shape, a.dtype, (a[y:y + TUILE] for y in range(0, len(a), TUILE))
+
+
+def _lus(image, plan, pose, pas, annule):
+    """Comme _morceaux, lu dans le fichier. pas : rangées d'un segment dans le sens de l'écriture."""
+    p, _, r, s = pose
+    W, H = image.largeur, image.hauteur
+    h, w = (H, W) if p else (W, H)
+    haut = pas * math.ceil(TUILE / pas)    # des segments entiers, pour ne les décoder qu'une fois
+    memoire.exiger(3 * min(haut, h) * w * plan.canaux * plan.dtype.itemsize)
+
+    def blocs(fd):
+        for y in range(0, h, haut):
+            verifier(annule)
+            fin = min(y + haut, h)
+            # la bande écrite, dans le repère affiché de l'image
+            if p:
+                boite = (0, y, W, fin) if s == 1 else (0, H - fin, W, H - y)
+            else:
+                boite = (y, 0, fin, H) if r == 1 else (W - fin, 0, W - y, H)
+            lu = plan.lire(fd, *image.boite_fichier(*boite), annule)
+            yield poser(orienter(lu, image.orientation), pose)
+
+    def ouverts():
+        fd = os.open(image.chemin, os.O_RDONLY)
+        try:
+            yield from blocs(fd)
+        finally:
+            os.close(fd)
+
+    return (h, w, plan.canaux), plan.dtype, ouverts()
+
+
+def _rangees(blocs):
+    """Redécoupe des blocs de rangées en rangées de tuiles (TUILE lignes, moins pour la dernière)."""
+    reste = None
+    for bloc in blocs:
+        if reste is not None:
+            bloc = np.concatenate([reste, bloc])
+        entier = len(bloc) - len(bloc) % TUILE
+        for y in range(0, entier, TUILE):
+            yield bloc[y:y + TUILE]
+        reste = bloc[entier:].copy() if entier < len(bloc) else None
+    if reste is not None:
+        yield reste
+
+
+def _tuiles(rangee, ouvriers, annule):
+    """(somme de contrôle, octets compressés) de chaque tuile d'une rangée."""
+    def tuile(x):
+        verifier(annule)
+        lue = np.ascontiguousarray(rangee[:, x:x + TUILE])
+        h, w, c = lue.shape
+        if (h, w) == (TUILE, TUILE):
+            return zlib.crc32(lue), _compresser(lue)
+        entiere = np.zeros((TUILE, TUILE, c), lue.dtype)
+        entiere[:h, :w] = lue
+        return zlib.crc32(lue), _compresser(entiere)
+
+    return ouvriers.map(tuile, range(0, rangee.shape[1], TUILE))
+
+
+class _Reductions:
+    """Niveaux réduits de la pyramide : moyennes 2x2 en lumière linéaire, gardées compressées dans `reserve`."""
+
+    def __init__(self, image, dtype, inverse, assoc, niveaux, reserve, ouvriers, annule):
+        courbes = (image.profil if tons_possibles(image) else couleur.SRGB).courbes
+        self.il = couleur.table_fichier(courbes, dtype.itemsize * 8, inverse)
+        maxi = np.iinfo(dtype).max
+        codes = np.rint(_inverses(courbes) * maxi)
+        self.retour = (maxi - codes if inverse else codes).astype(dtype)
+        self.assoc, self.dtype = assoc, dtype
+        self.reserve, self.ouvriers, self.annule = reserve, ouvriers, annule
+        self.attente = [[] for _ in range(niveaux)]
+        self.places = [[] for _ in range(niveaux)]
+        self.sommes = [[] for _ in range(niveaux)]
+
+    def ajouter(self, rangee):
+        """Une rangée de la pleine définition."""
+        if self.attente:
+            self._recevoir(0, noyau.moitie(rangee, self.il, self.assoc))
+
+    def _recevoir(self, m, bloc):
+        self.attente[m].append(bloc)
+        if sum(map(len, self.attente[m])) >= TUILE:
+            self._vider(m)
+
+    def _vider(self, m):
+        bloc = np.concatenate(self.attente[m])
+        self.attente[m] = []
+        for somme, octets in _tuiles(self._codes(bloc), self.ouvriers, self.annule):
+            self.places[m].append((self.reserve.seek(0, os.SEEK_END), len(octets)))
+            self.reserve.write(octets)
+            self.sommes[m].append(somme)
+        if m + 1 < len(self.attente):
+            self._recevoir(m + 1, noyau.moitie(bloc, couleur.TABLE_NIVEAUX, True))
+
+    def _codes(self, bloc):
+        """Racine de la lumière, multipliée par l'alpha, vers les codes du fichier."""
+        nc = bloc.shape[2]
+        alpha = nc in (2, 4)
+        d = np.empty(bloc.shape, self.dtype)
+        for c in range(nc - alpha):
+            v = bloc[:, :, c]
+            if alpha and not self.assoc:
+                part = np.maximum(bloc[:, :, -1], 1).astype(np.float32)
+                v = np.minimum(v * np.sqrt(65535 / part) + .5, 65535).astype(np.uint16)
+            d[:, :, c] = self.retour[c].take(v)
+        if alpha:
+            d[:, :, -1] = np.rint(bloc[:, :, -1] * (np.iinfo(self.dtype).max / 65535))
+        return d
+
+    def finir(self):
+        for m in range(len(self.attente)):
+            if self.attente[m]:
+                self._vider(m)
+
+    def lire(self, m):
+        for position, taille in self.places[m]:
+            verifier(self.annule)
+            self.reserve.seek(position)
+            yield self.reserve.read(taille)
+
+
+def _niveaux(h, w):
+    """(h, w) de la pleine définition et de ses moitiés, jusqu'à tenir dans une tuile."""
+    formes = [(h, w)]
+    while max(formes[-1]) > TUILE:
+        formes.append(tuple((n + 1) // 2 for n in formes[-1]))
+    return formes
+
+
+def _verifier_place(dossier, forme, dtype):
+    """Echec si le disque peut manquer : pleine définition et niveaux non compressés, ceux-ci deux fois
+    (ils passent par un fichier de réserve)."""
+    h, w, c = forme
+    pleine, *reduits = (a * b * c * dtype.itemsize for a, b in _niveaux(h, w))
+    besoin = (pleine + 2 * sum(reduits)) * 101 // 100 + (1 << 20)
+    libre = shutil.disk_usage(dossier).free
+    if besoin > libre:
+        raise Echec(textes.PLACE.format(textes.decimal(besoin / 1e9), textes.decimal(libre / 1e9)))
+
+
+def _ecrire_tuiles(f, reserve, image, morceaux, transformer, champs, inverse, icc, annule, avancer):
+    """Écrit la pyramide (BigTIFF si besoin) ; rend les formes et les sommes de chaque page."""
+    (h, w, c), dtype, blocs = morceaux
+    formes = _niveaux(h, w)
+    gros = sum(a * b for a, b in formes) * c * dtype.itemsize > 3_900_000_000
+    assoc = champs.get('extrasamples') == [1]
+    sommes = []
+    commun = {'dtype': dtype, 'tile': (TUILE, TUILE), 'compression': 'adobe_deflate', 'predictor': True,
+              'metadata': None, 'software': False}
+
+    def forme(a, b):
+        return (a, b, c) if c > 1 else (a, b)
+
+    with ThreadPoolExecutor(noyau.FILS) as ouvriers:
+        reductions = _Reductions(image, dtype, inverse, assoc, len(formes) - 1, reserve, ouvriers, annule)
+
+        def pleine():
+            faites = 0
+            for rangee in _rangees(blocs):
+                verifier(annule)
+                if transformer:
+                    rangee = np.concatenate(list(ouvriers.map(transformer, np.array_split(rangee, noyau.FILS))))
+                tuiles = list(_tuiles(rangee, ouvriers, annule))
+                reductions.ajouter(rangee)    # avant le dernier yield : tifffile ne reprend pas la main après
+                faites += len(rangee)
+                avancer(.7 * faites / h)
+                for somme, octets in tuiles:
+                    sommes.append(somme)
+                    yield octets
+
+        flux = pleine()
+        try:
+            with tifffile.TiffWriter(f, bigtiff=gros, byteorder='<') as tif:
+                tif.write(flux, shape=forme(h, w), subifds=len(formes) - 1 or None, iccprofile=icc, **commun,
+                          **champs)
+                reductions.finir()
+                page = {n: champs[n] for n in ('photometric', 'planarconfig', 'extrasamples') if n in champs}
+                for m, taille in enumerate(formes[1:]):
+                    tif.write(reductions.lire(m), shape=forme(*taille), subfiletype=1, **commun, **page)
+                    avancer(.7 + .05 * (m + 1) / (len(formes) - 1))
+        finally:
+            flux.close()
+            blocs.close()
+    return [(a, b, c) for a, b in formes], [sommes, *reductions.sommes]
+
+
+def _verifier_copie(chemin, formes, dtype, icc, sommes, annule, avancer):
+    """Relit le fichier provisoire : dimensions, profil, orientation et chaque bande ou tuile, de chaque page."""
     try:
         with tifffile.TiffFile(chemin) as tif, ThreadPoolExecutor(noyau.FILS) as ouvriers:
-            page = tif.pages.first
-            h, w, c = forme
-            if ((page.imagelength, page.imagewidth, page.samplesperpixel) != forme or page.dtype != dtype
-                    or page.tags.valueof(274) != 1 or page.tags.valueof(34675) != icc):
+            premiere = tif.pages.first
+            pages = [premiere, *(premiere.pages or ())]
+            if (len(pages) != len(formes) or premiere.tags.valueof(274) != 1
+                    or premiere.tags.valueof(34675) != icc):
                 raise Echec(textes.VERIFICATION)
-            plan = segments.Plan(page, c)
-            if len(plan) != len(sommes):
-                raise Echec(textes.VERIFICATION)
+            total, faites = sum(map(len, sommes)), 0
             fd = os.open(chemin, os.O_RDONLY)
             try:
-                def somme(k):
-                    verifier(annule)
-                    return zlib.crc32(np.ascontiguousarray(plan.lire_segment(fd, k)[0]))
-
-                for attendue, lue in zip(sommes, ouvriers.map(somme, range(len(sommes))), strict=True):
-                    if attendue != lue:
+                for page, (h, w, c), attendues in zip(pages, formes, sommes, strict=True):
+                    if ((page.imagelength, page.imagewidth, page.samplesperpixel) != (h, w, c)
+                            or page.dtype != dtype):
                         raise Echec(textes.VERIFICATION)
+                    plan = segments.Plan(page, c)
+                    if len(plan) != len(attendues):
+                        raise Echec(textes.VERIFICATION)
+
+                    def somme(k, plan=plan):
+                        verifier(annule)
+                        return zlib.crc32(np.ascontiguousarray(plan.lire_segment(fd, k)[0]))
+
+                    for attendue, lue in zip(attendues, ouvriers.map(somme, range(len(plan))), strict=True):
+                        if attendue != lue:
+                            raise Echec(textes.VERIFICATION)
+                        faites += 1
+                        avancer(.75 + .25 * faites / total)
             finally:
                 os.close(fd)
     except (Echec, Annule, OSError):
@@ -321,14 +541,17 @@ def _placer(provisoire, destination):
         raise
 
 
-def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
+def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapide=False, avancer=None):
     """Écrit la copie TIFF de `image` sous `destination`, qui ne doit pas exister.
 
     pose : rotation et retournement à reporter ; reglages : tons à recalculer, ou None.
+    rapide : TIFF en tuiles avec pyramide, écrit morceau par morceau ; avancer(part faite) le suit.
     Lève Echec (cause à afficher) ou Annule ; dans les deux cas, aucun fichier ne reste.
     """
     destination = os.path.abspath(destination)
     provisoire = None
+    if not (rapide and avancer):    # la copie ordinaire ne dit pas d'avancement
+        avancer = lambda part: None  # noqa: E731
     try:
         if empeche(image):
             raise Echec(empeche(image))
@@ -353,18 +576,29 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
         if reglages is not None:
             assoc = champs.get('extrasamples') == [1]
             transformer = tonalite(image, reglages, inverse, assoc)
-        a = poser(_pixels(image, annule), pose)
+        dossier, nom = os.path.split(destination)
+        if rapide:
+            morceaux = _morceaux(image, pose, annule)
+            _verifier_place(dossier, *morceaux[:2])
+            dtype = morceaux[1]
+        else:
+            a = poser(_pixels(image, annule), pose)
+            dtype = a.dtype
         _intact(image)    # métadonnées et pixels viennent du même fichier
 
-        dossier, nom = os.path.split(destination)
         chemin = os.path.join(dossier, PROVISOIRE.format(os.path.splitext(nom)[0][:60], secrets.token_hex(4)))
         with open(chemin, 'x+b') as f:    # création exclusive
             provisoire = chemin
-            sommes = _ecrire(f, a, transformer, champs, icc, annule)
+            if rapide:
+                with tempfile.TemporaryFile(dir=dossier) as reserve:
+                    formes, sommes = _ecrire_tuiles(f, reserve, image, morceaux, transformer, champs,
+                                                    inverse, icc, annule, avancer)
+            else:
+                formes, sommes = [a.shape], [_ecrire(f, a, transformer, champs, icc, annule)]
             _sous_repertoires(f, source)
             f.flush()
             os.fsync(f.fileno())
-        _verifier_copie(provisoire, a.shape, a.dtype, icc, sommes, annule)
+        _verifier_copie(provisoire, formes, dtype, icc, sommes, annule, avancer)
         _intact(image)
         verifier(annule)
         _placer(provisoire, destination)

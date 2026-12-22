@@ -70,6 +70,7 @@ class Vue(QWidget):
     def __init__(self):
         super().__init__()
         self.images, self.messages = [None, None], ['', '']
+        self.hors = [None, None]    # image qui ne s'affiche pas mais peut s'enregistrer
         self.actif, self.mode, self.coupure = 0, '', .5    # coupure : place du rideau, en part de la largeur
         self.ecran = rendu.Ecran()
         self.fond = FOND_MOYEN
@@ -290,20 +291,20 @@ class Vue(QWidget):
     def montrer(self, image, k=None):
         """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         k = self.actif if k is None else k
-        self.images[k], self.messages[k] = image, ''
+        self.images[k], self.messages[k], self.hors[k] = image, '', None
         if isinstance(image, zones.ImageZones):
             image.lecteur = self.lecteur
         self.actualiser()
 
-    def vider(self, message='', k=None):
+    def vider(self, message='', k=None, hors=None):
         k = self.actif if k is None else k
-        self.images[k], self.messages[k] = None, message
+        self.images[k], self.messages[k], self.hors[k] = None, message, hors
         self.actualiser()
 
     def comparer(self, mode=COTE):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
-        self.images[1], self.messages[1] = None, ''
+        self.images[1], self.messages[1], self.hors[1] = None, '', None
         self.aides[1], self.lie = self.aides[0], True
         self.actualiser()
 
@@ -316,6 +317,7 @@ class Vue(QWidget):
         self._pose_commune = self.aides[k].pose
         self.aides, self.lie = [self.aides[k]] * 2, True
         self.images, self.messages = [self.images[k], None], [self.messages[k], '']
+        self.hors = [self.hors[k], None]
         self.mode, self.actif = '', 0
         self.actualiser()
 
@@ -517,7 +519,7 @@ class Vue(QWidget):
                 self._repos.start()
             else:
                 self._repos.stop()
-            etats = [getattr(i, 'etat', (False, False)) for i in self.images]
+            etats = [getattr(i, 'etat', None) for i in self.images]
             if etats != self._etats:
                 self._etats = etats
                 self.lecture_change.emit()

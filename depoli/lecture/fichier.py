@@ -4,10 +4,10 @@ import os
 
 from PIL import Image
 
-from depoli import noyau, textes
+from depoli import noyau, systeme, textes
 from depoli.lecture import dossier, formats, memoire, nef, rti_fichiers, segments, zones
 from depoli.lecture.charge import Charge, construire, preparer_couleur
-from depoli.lecture.erreurs import Annule, Illisible, verifier
+from depoli.lecture.erreurs import Annule, Illisible, TropGrand, verifier
 from depoli.orientation import couchee, orienter, valide
 
 Image.MAX_IMAGE_PIXELS = None
@@ -82,7 +82,12 @@ def _tiff_direct(chemin, annule):
         image = zones.ImageZones(chemin, plans, formats.budget(annule), annule, **champs)
         preparer_couleur(image, profil, inverse)
         return image
-    memoire.exiger(besoin, annule)
+    try:
+        memoire.exiger(besoin, annule)
+    except Illisible:
+        image = zones.HorsMemoire(chemin, {0: plans[0]}, **champs)
+        preparer_couleur(image, profil, inverse)
+        raise _trop_grand(image, besoin, len(plans) > 1) from None
     fd = os.open(chemin, os.O_RDONLY)
     try:
         publier = getattr(annule, 'publier', None)
@@ -101,6 +106,17 @@ def _tiff_direct(chemin, annule):
     finally:
         os.close(fd)
     return construire(chemin, a, orientation, profil, pages, alpha, inverse, genre, signature, annule)
+
+
+def _trop_grand(image, besoin, pyramide):
+    """TropGrand : taille, cause, mémoire, et la copie à ouverture rapide si elle est possible."""
+    plan = image.plans[0]
+    cause = textes.BANDES_HAUTES.format(plan.sh) if pyramide else textes.SANS_TUILES
+    disponible = max(systeme.memoire_disponible() - memoire.RESERVE, 0)
+    message = textes.TROP_GRAND_TIFF.format(image.largeur, image.hauteur, cause, textes.decimal(besoin / 1e9),
+                                            textes.decimal(disponible / 1e9))
+    empechee = image.empeche_copie()
+    return TropGrand(f'{message}\n{empechee or textes.RAPIDE_AFFICHE}', None if empechee else image)
 
 
 def _lire(chemin, annule):

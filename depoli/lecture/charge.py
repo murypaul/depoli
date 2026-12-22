@@ -24,6 +24,7 @@ class Source(NamedTuple):
     y0: int = 0
     marques: np.ndarray = None
     niveau: tuple = None    # (largeur, hauteur) du niveau entier, quand px n'en est qu'une zone
+    bloc: int = 0           # marques de l'image entière réduite `bloc` fois, quand elles ne suivent pas px
 
 
 def niveau_utile(a):

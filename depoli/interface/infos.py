@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QGridLayout, QLabel, QScrollArea, QVBoxLayout, QWi
 
 from depoli import textes
 from depoli.interface.widgets import Nom, bouton, discret, titre
-from depoli.lecture import rti
+from depoli.lecture import rti, zones
 from depoli.lecture.dossier import nom
 
 
@@ -112,11 +112,13 @@ class Infos(QScrollArea):
         boite.setSpacing(12)
         self.histogramme = Histogramme()
         self.ecretees = bouton(textes.ECRETEES, nom='plein_texte', coche=True)
+        self.calcul = bouton(textes.CALCULER, nom='plein_texte')    # fichier dont le calcul se demande
+        self.calcul.hide()
         self.table = QGridLayout()
         self.table.setHorizontalSpacing(14)
         self.table.setVerticalSpacing(5)
         self.table.setColumnStretch(1, 1)
-        for w in (titre(textes.INFOS), self.histogramme, self.ecretees):
+        for w in (titre(textes.INFOS), self.histogramme, self.calcul, self.ecretees):
             boite.addWidget(w)
         boite.addLayout(self.table)
         boite.addStretch(1)
@@ -124,11 +126,19 @@ class Infos(QScrollArea):
         self.lignes = []
 
     def montrer(self, image, ecran):
-        attente = ''
+        attente, action = '', ''
         if isinstance(image, rti.Rti):
             attente = textes.HISTOGRAMME_RTI
+        elif getattr(image, 'indisponible', False):
+            attente = textes.HISTOGRAMME_ABSENT
+        elif isinstance(image, zones.ImageZones) and not image.complet and image.histogramme is None:
+            attente, action = ((textes.CALCUL_AVANCE.format(image.avancement), textes.ANNULER_CALCUL)
+                               if image.demandee else (textes.NON_CALCULE, textes.CALCULER))
         elif image is not None:
-            attente = textes.HISTOGRAMME_ABSENT if getattr(image, 'indisponible', False) else textes.CALCUL
+            attente = textes.CALCUL
+        self.calcul.setText(action)
+        self.calcul.setAccessibleName(action)
+        self.calcul.setVisible(bool(action))
         self.ecretees.setEnabled(not isinstance(image, rti.Rti))
         self.histogramme.montrer(None if image is None else image.histogramme, attente)
         nouvelles = [] if image is None else lignes(image, ecran)

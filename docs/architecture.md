@@ -12,7 +12,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `rendu.py` | niveau de pyramide, profil d'écran (`Ecran`), `Reglages`, `rendre()` |
 | `couleur.py` | profils ICC : matrice et courbes, lcms pour les profils à tables |
 | `orientation.py` | les huit orientations : composer, appliquer à un tableau |
-| `copie.py` | écrit les fichiers de l'opérateur : copie TIFF, relue puis mise en place sans écrasement |
+| `copie.py` | écrit les fichiers de l'opérateur : copie TIFF (bandes, ou tuiles et pyramide), relue puis mise en place sans écrasement |
 | `miseajour.py` | **seul module qui contacte le réseau** : dernière version, téléchargement, contrôle, installation |
 | `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement |
 | `textes.py` | tous les textes à l'écran |
@@ -33,7 +33,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `formats.py` | TIFF, PNG, JPEG, HEIF : en-tête, contrôles, décodage |
 | `nef.py` | aperçu JPEG intégré d'un NEF |
 | `segments.py` | TIFF bande par bande ou tuile par tuile |
-| `zones.py` | TIFF lu par zones : `ImageZones`, fil `Lecteur`, niveaux exacts |
+| `zones.py` | TIFF dont les valeurs restent dans le fichier : `HorsMemoire`, `ImageZones`, fil `Lecteur`, parcours du fichier |
 | `charge.py` | image décodée (`Charge`), pyramide, profil |
 | `rti.py`, `rti_fichiers.py` | modèle d'un RTI et lecture des fichiers PTM, HSH, Relight |
 | `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul |
@@ -71,7 +71,7 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 
 **Comparaison.** Une seule `Vue`, deux images, un côté actif ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 
-**Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py` et `lecture/memoire.py`.
+**Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py`, `lecture/memoire.py` et `lecture/zones.py`.
 
 ## Fils d'exécution
 
@@ -80,7 +80,7 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 | interface (Qt) | widgets, rendu (le noyau répartit les lignes entre des fils à lui) |
 | `Chargeur` (2) | image affichée d'abord, puis voisines ; liste du dossier |
 | `Lecteur` | segments des images lues par zones |
-| `Analyse` | zones écrêtées et histogramme |
+| `Analyse` | zones écrêtées et histogramme, avec avancement et abandon |
 | écriture | une copie à la fois |
 | mise à jour | recherche, ou téléchargement et installation |
 
@@ -139,11 +139,26 @@ Copie TIFF (deflate, prédicteur) du côté actif : même profondeur, mêmes can
 
 Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Seul un arrêt brutal peut en laisser un.
 
+### Ouverture rapide
+
+Option de la copie : TIFF en tuiles de 512, deflate et prédicteur, réductions de moitié en SubIFD jusqu'à tenir dans une tuile, BigTIFF si le contenu non compressé dépasse 3,9 Go. Les SubIFD (et non des pages réduites) : GIMP ouvre la seule pleine définition, sans demander quelle page importer ; libvips et Dépoli lisent les niveaux.
+
+- Source : un TIFF hors mémoire (`HorsMemoire`) est lu par bandes de segments entiers ; les autres images viennent de la mémoire. Rotation et retournements se font bande par bande ; un quart de tour d'un fichier en bandes qui ne tient pas en mémoire est refusé.
+- Tons : ceux de la copie ordinaire, appliqués à la pleine définition avant réduction.
+- Réductions : `noyau.moitie` (lumière linéaire, couleur multipliée par l'alpha), retour aux codes par la courbe inverse du profil ; profil à tables ou illisible : courbe sRGB.
+- Les niveaux réduits sont calculés pendant l'écriture de la pleine définition et gardés compressés dans un fichier de réserve sans nom, dans le dossier d'arrivée.
+- Place disque vérifiée avant d'écrire, sur le contenu non compressé, réductions comptées deux fois.
+- Chaque tuile de chaque niveau est relue.
+
+Lecture ailleurs (essayé) : darktable 5.6.2 lit un TIFF tuilé classique, pas un BigTIFF tuilé.
+
 ## Très gros fichiers
 
 - Fichier de plus de 256 Mio : aperçu marqué « Aperçu », puis l'image complète. Il n'est pas préchargé comme voisine.
 - TIFF tuilé ou pyramidal plus grand que le budget de mémoire (quart de la mémoire, 8 Gio au plus) : lu par zones.
-- Image qui ne tient pas dans la mémoire disponible, sans tuiles ni pyramide : message chiffré.
+- Zones écrêtées et histogramme : si les niveaux exacts tiennent dans le budget, ils sont calculés à l'ouverture avec eux. Sinon rien ne se lance seul ; à la demande (panneau Infos), un passage sur le fichier donne l'histogramme de toutes les valeurs et des marques réduites 2^k fois par maximum (256 Mio au plus). Au 1:1, les zones écrêtées viennent des valeurs de la fenêtre ; entre le 1:1 et 1:2^k, elles sont peintes par blocs de 2^k pixels, et la légende le dit.
+- Image qui ne tient pas dans la mémoire disponible, sans tuiles ni pyramide : message chiffré (taille, cause, mémoire nécessaire et disponible). La copie à ouverture rapide reste proposée, sauf segments de plus de 1 Gio ou quart de tour.
+- Grande bande non compressée (plus de 1024 lignes) : lue ligne par ligne.
 
 ## Tests
 

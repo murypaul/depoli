@@ -15,8 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from depoli import copie, textes
+from depoli import copie, rendu, textes
 from depoli.interface.widgets import Nom, bouton, discret, flottant, titre
+from depoli.lecture import zones
 from depoli.lecture.erreurs import Annule
 from depoli.orientation import DROIT
 
@@ -76,13 +77,22 @@ class Dialogue(QDialog):
         self.c_tons.setEnabled(any(actifs) and possibles)
         note = discret(textes.COPIE_RECALCULEES if possibles else textes.TONS_IMPOSSIBLES)
         note.setContentsMargins(26, 0, 0, 0)
-        for case in (self.c_rotation, self.c_tons):
+        # une image qui ne s'affiche pas ne s'écrit que morceau par morceau
+        hors = image is parent.vue.hors[parent.vue.actif]
+        self.c_rapide = QCheckBox(textes.RAPIDE)
+        self.c_rapide.setChecked(hors)
+        self.c_rapide.setEnabled(not hors)
+        note_rapide = discret(textes.RAPIDE_NOTE)
+        note_rapide.setContentsMargins(26, 0, 0, 0)
+        for case in (self.c_rotation, self.c_tons, self.c_rapide):
             palette = case.palette()    # coche claire sur fond sombre, comme le reste de l'interface
             palette.setColor(QPalette.Base, QColor('#1e1e1e'))
             palette.setColor(QPalette.Text, QColor('#ededed'))
             case.setPalette(palette)
-        for w in (self.c_rotation, self.c_tons, note):
+        for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
             boite.addWidget(w)
+        for case in (self.c_rotation, self.c_rapide):
+            case.toggled.connect(lambda _: self._dire())
 
         ligne = QHBoxLayout()
         self.fichier = Nom()
@@ -97,6 +107,7 @@ class Dialogue(QDialog):
         self.format = discret('   '.join(details))
         self.erreur = QLabel()
         self.erreur.setObjectName('modifie')
+        self.erreur.setWordWrap(True)
         boite.addWidget(self.format)
         boite.addWidget(self.erreur)
 
@@ -117,10 +128,12 @@ class Dialogue(QDialog):
     def _dire(self):
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(self.destination)
-        pris = copie.existe(self.destination)
-        self.erreur.setText(textes.NOM_PRIS if pris else '')
-        self.erreur.setVisible(pris)
-        self.valider.setEnabled(not pris)
+        cause = textes.NOM_PRIS if copie.existe(self.destination) else ''
+        if not cause and self.c_rapide.isChecked() and isinstance(self.image, zones.HorsMemoire):
+            cause = self.image.empeche_copie(self.choix()[0])
+        self.erreur.setText(cause)
+        self.erreur.setVisible(bool(cause))
+        self.valider.setEnabled(not cause)
 
     def demander_destination(self):
         # sans confirmation de remplacement : un nom pris est refusé, jamais remplacé
@@ -150,6 +163,7 @@ class Ecriture(QObject):
     """Un enregistrement, hors du fil de l'interface."""
 
     fini = Signal(object)    # chemin écrit, Echec, ou None après annulation
+    avance = Signal(int)     # part faite d'une copie à ouverture rapide, en pour cent
 
     def __init__(self):
         super().__init__()
@@ -160,16 +174,25 @@ class Ecriture(QObject):
     def occupe(self):
         return self._fil is not None
 
-    def lancer(self, image, destination, pose, reglages):
+    def lancer(self, image, destination, pose, reglages, rapide=False):
         self.annule = threading.Event()
         self.destination = destination
         # pas un fil démon : à la sortie, Python attend qu'il ait retiré son fichier provisoire
-        self._fil = threading.Thread(target=self._travailler, args=(image, destination, pose, reglages, self.annule))
+        self._fil = threading.Thread(target=self._travailler, args=(image, destination, pose, reglages, self.annule,
+                                                                 rapide))
         self._fil.start()
 
-    def _travailler(self, image, destination, pose, reglages, annule):
+    def _travailler(self, image, destination, pose, reglages, annule, rapide):
+        dit = 0
+
+        def avancer(part):
+            nonlocal dit
+            if int(part * 100) > dit:
+                dit = int(part * 100)
+                self.avance.emit(dit)
+
         try:
-            resultat = copie.enregistrer(image, destination, pose, reglages, annule)
+            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer)
         except Annule:
             resultat = None
         except copie.Echec as e:
@@ -234,11 +257,16 @@ class Enregistrement(QObject):
         self.dialogue = None
         self.ecriture = Ecriture()
         self.ecriture.fini.connect(self._finie, Qt.QueuedConnection)
+        self.ecriture.avance.connect(self._avancee, Qt.QueuedConnection)
         self.avis = avis
         self.avis.annuler.clicked.connect(lambda _=False: fenetre.setFocus())
 
+    def _image(self):
+        """L'image du côté actif, ou celle qui ne s'affiche pas mais peut s'enregistrer."""
+        return self.vue.image or self.vue.hors[self.vue.actif]
+
     def possible(self):
-        return not copie.empeche(self.vue.image) and not self.ecriture.occupe()
+        return not copie.empeche(self._image()) and not self.ecriture.occupe()
 
     def ouvrir(self):
         """Dialogue pour l'image du côté actif."""
@@ -246,8 +274,11 @@ class Enregistrement(QObject):
             return
         if self.dialogue is not None:
             self.dialogue.deleteLater()
-        image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
-        self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages)
+        if self.vue.image is None:
+            self.dialogue = Dialogue(self.fenetre, self._image(), DROIT, rendu.NEUTRE)
+        else:
+            image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
+            self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages)
         self.dialogue.accepted.connect(self._lancer)
         self.dialogue.open()
 
@@ -256,9 +287,13 @@ class Enregistrement(QObject):
         if self.ecriture.occupe():
             return
         self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
-        self.ecriture.lancer(d.image, d.destination, *d.choix())
+        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.c_rapide.isChecked())
         self.change.emit()
         self.fenetre.setFocus()
+
+    def _avancee(self, pour_cent):
+        if self.ecriture.occupe():
+            self.avis.dire(textes.COPIE_AVANCE.format(pour_cent), en_cours=True)
 
     def _finie(self, resultat):
         self.ecriture.termine()

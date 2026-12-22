@@ -15,6 +15,7 @@ PAQUET = 4 << 20    # octets lus d'un coup ; l'abandon est vu entre deux paquets
 ECHANTILLON = 1.7   # secondes accordées à l'aperçu, mesure de la première ligne comprise
 LIGNES_MINI, LIGNES_MAXI = 128, 900
 PAS_COLONNES = 8
+BANDE_HAUTE = 1024    # lignes : au-delà, une bande non compressée se lit ligne par ligne
 
 
 def lire_a(fd, position, taille):
@@ -44,6 +45,20 @@ class Plan:
         self._decoder = page.decode
         tables = getattr(page, 'jpegtables', None)
         self._options = {'jpegtables': tables} if page.compression.name in ('JPEG', 'OJPEG') else {}
+        if (not self.tuile and not self.separe and self.sh > BANDE_HAUTE and page.compression.name == 'NONE'
+                and page.predictor == 1 and page.fillorder == 1):
+            self._par_lignes(page)
+
+    def _par_lignes(self, page):
+        """Grandes bandes non compressées : chaque ligne est à une place connue, elle sert de segment."""
+        ligne = self.largeur * self.echantillons * self.dtype.itemsize
+        forme = (1, 1, self.largeur, self.echantillons)
+        fichier = self.dtype.newbyteorder(page.parent.byteorder)
+        positions = [p + r * ligne for p, n in zip(self.positions, self.tailles, strict=True)
+                     for r in range(n // ligne)]
+        self.sh, self.rangees = 1, self.hauteur
+        self.positions, self.tailles = positions[:self.hauteur], [ligne] * self.hauteur
+        self._decoder = lambda octets, k: (np.frombuffer(octets, fichier).astype(self.dtype).reshape(forme),)
 
     def __len__(self):
         return self.colonnes * self.rangees * (self.echantillons if self.separe else 1)

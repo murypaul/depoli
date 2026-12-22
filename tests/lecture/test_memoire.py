@@ -34,7 +34,12 @@ def test_refus_avant_allocation(ecrire, monkeypatch, nom, direct):
     for objet, methode in ((tifffile.TiffPage, 'asarray'), (segments.Plan, 'lire'),
                            (imagecodecs, 'png_decode'), (Image.Image, 'load')):
         monkeypatch.setattr(objet, methode, interdit)
-    with pytest.raises(erreurs.Illisible, match='^Image de .* Go, mémoire disponible .* Go$'):
+    # un TIFF dit en plus sa taille, la cause et la copie qui reste possible (E12.3)
+    attendu = ('^Image de 400 × 300 pixels, TIFF sans tuiles ni pyramide\n'
+               'Mémoire nécessaire : .* Go, disponible : .* Go\n'
+               'Une copie avec « Ouverture rapide » s\'affiche$' if nom == 'a.tif'
+               else '^Image de .* Go, mémoire disponible .* Go$')
+    with pytest.raises(erreurs.Illisible, match=attendu):
         fichier.charger(chemin)
 
 

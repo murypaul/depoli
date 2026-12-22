@@ -88,7 +88,7 @@ def budget(annule):
 
 
 class ParZones(Exception):
-    """L'image dépasse le budget et se lit par zones."""
+    """L'image dépasse le budget : elle se lit par son chemin."""
 
 
 def niveaux_fichier(tif):
@@ -130,8 +130,11 @@ def _tiff(flux, annule):
         if zonable(tif, fin, annule):
             raise ParZones
         couleurs, alpha = controler(page, fin)
-        memoire.exiger(memoire.besoin(page.imagewidth, page.imagelength, page.samplesperpixel, page.bitspersample // 8),
-               annule)
+        try:
+            memoire.exiger(memoire.besoin(page.imagewidth, page.imagelength, page.samplesperpixel,
+                                          page.bitspersample // 8), annule)
+        except Illisible:
+            raise ParZones from None    # la lecture par le chemin dit pourquoi et ce qui reste possible
         a = page.asarray(squeeze=False, maxworkers=noyau.FILS)    # (plans, z, h, w, contigus)
         if page.planarconfig == 2 and a.shape[0] > 1:
             a = np.moveaxis(a[:, 0, :, :, 0], 0, -1)

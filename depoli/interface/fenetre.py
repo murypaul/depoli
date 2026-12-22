@@ -66,6 +66,7 @@ class Fenetre(QWidget):
         self.navigation.a_renseigner.connect(self._renseigner)
         self.navigation.comparaison_ouverte.connect(lambda: self._vide(False))
         self.navigation.analyse.fini.connect(self._analyse_faite, Qt.QueuedConnection)
+        self.navigation.analyse.avance.connect(self._renseigner, Qt.QueuedConnection)
         self.vue.change.connect(self._zoom_change)
         self.vue.menu.connect(self.ouvrir_menu)
         self.vue.actif_change.connect(self._actif_change)
@@ -83,6 +84,7 @@ class Fenetre(QWidget):
         self.accueil = Accueil(self.choisir, self.ouvrir_aide)
         self.infos = Infos()
         self.infos.ecretees.clicked.connect(self.ecreter)
+        self.infos.calcul.clicked.connect(self.calculer)
         self.infos.hide()
         self.milieu = groupe(self.vue, self.infos, ecart=0)
         boite = QVBoxLayout(self)
@@ -202,7 +204,25 @@ class Fenetre(QWidget):
 
     def ecreter(self):
         self.vue.ecreter(not self.vue.ecretage)
+        if self.vue.ecretage:    # les demander vaut demande du calcul, pour un fichier qui l'attend
+            self._demander_calcul(self.vue.vises())
         self._renseigner()
+
+    def calculer(self):
+        """Bouton du panneau Infos : lance le calcul sur tout le fichier, ou l'annule."""
+        image = self.vue.image
+        if image.demandee:
+            self.navigation.analyse.annuler(image)
+        else:
+            self._demander_calcul((self.vue.actif,))
+        self.vue.actualiser()
+        self._renseigner()
+
+    def _demander_calcul(self, cotes):
+        for k in cotes:
+            image = self.vue.images[k]
+            if isinstance(image, zones.ImageZones) and not image.complet:
+                image.demandee = True
 
     # mise à jour de l'affichage
     def _etat_outils(self):

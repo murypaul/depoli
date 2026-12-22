@@ -1,8 +1,10 @@
-"""TIFF pyramidal ou tuilé plus grand que le budget : seules les zones montrées sont en mémoire.
+"""TIFF plus grand que le budget : ses valeurs restent dans le fichier.
 
+Tuilé ou pyramidal, seules les zones montrées sont en mémoire.
 `ImageZones` remplit un tampon de la zone visible, au niveau utile, que le noyau calcule comme une image
-entière. `Lecteur` lit les segments manquants. `calculer` parcourt le fichier une fois : niveaux réduits en
-lumière linéaire (les niveaux du fichier ne le sont pas forcément), zones écrêtées, histogramme."""
+entière. `Lecteur` lit les segments manquants. `calculer` parcourt le fichier une fois : zones écrêtées,
+histogramme et, s'ils tiennent en mémoire, niveaux réduits en lumière linéaire (ceux du fichier ne le sont pas
+forcément). S'ils ne tiennent pas, ce parcours n'a lieu qu'à la demande."""
 import math
 import os
 import threading
@@ -13,17 +15,20 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PySide6.QtCore import Signal
 
-from depoli import couleur, noyau, systeme
+from depoli import couleur, noyau, systeme, textes
+from depoli.lecture import memoire
 from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, convertir, niveau_utile
 from depoli.lecture.erreurs import verifier
 from depoli.lecture.fils import Travailleur
-from depoli.orientation import couchee, orienter, vers_fichier
+from depoli.orientation import DROIT, couchee, orienter, vers_fichier
 
 MARGE = 256                 # pixels lus autour de la zone visible
 ZONE_MAXI = 48_000_000      # au-delà (fichier sans pyramide vu en entier), le niveau de fond sert
+SEGMENT_MAXI = 1 << 30      # octets d'un segment décodé d'un bloc, pour une copie par morceaux
 FOND_MAXI = 4096            # plus grand côté du niveau gardé en entier
 CACHE_MAXI = 1 << 30
 BANDE = 512                 # hauteur des bandes du calcul en fond
+MARQUES_MAXI = 256 << 20    # octets des zones écrêtées d'un fichier dont les niveaux ne tiennent pas
 FILS = max(1, noyau.FILS // 2)
 
 
@@ -35,23 +40,62 @@ def nombre_de_niveaux(largeur, hauteur):
     return n + 1
 
 
-class ImageZones(Charge):
-    """Charge sans pixels en mémoire : `valeurs` est vide et ne donne que le type et le nombre de canaux."""
+class HorsMemoire(Charge):
+    """Charge sans pixels en mémoire : `valeurs` est vide et ne donne que le type et le nombre de canaux.
 
-    def __init__(self, chemin, plans, budget, annule=None, **champs):
+    Telle quelle, elle décrit un TIFF qui ne s'affiche pas, pour l'enregistrer en copie."""
+
+    def __init__(self, chemin, plans, **champs):
         self.plans = plans    # {m : Plan de la page réduite 2^m fois}, 0 : pleine définition
         orientation = champs.get('orientation', 1)
         plein = plans[0]
         taille = (plein.hauteur, plein.largeur) if couchee(orientation) else (plein.largeur, plein.hauteur)
         vide = np.empty((0, 0, plein.canaux), plein.dtype)
         super().__init__(chemin, vide, taille=taille, **champs)
+
+    def boite_fichier(self, x0, y0, x1, y1, m=0):
+        """Boîte affichée du niveau m dans le repère du fichier."""
+        w, h = self.dims_niveau(m)
+        a = vers_fichier(self.orientation, x0, y0, w, h)
+        b = vers_fichier(self.orientation, x1 - 1, y1 - 1, w, h)
+        return min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]) + 1, max(a[1], b[1]) + 1
+
+    def dims_niveau(self, m):
+        return self.largeur, self.hauteur
+
+    def en_travers(self, pose=DROIT):
+        """Vrai si les rangées écrites avec cette pose sont des colonnes du fichier."""
+        return couchee(self.orientation) != (pose[0] == 0)
+
+    def empeche_copie(self, pose=DROIT):
+        """Cause qui interdit la copie par morceaux de ce fichier, ou ''."""
+        plan = self.plans[0]
+        if plan.sh * plan.sw * plan.canaux * plan.dtype.itemsize > SEGMENT_MAXI:
+            return textes.BANDES_TROP_GRANDES
+        besoin = self.largeur * self.hauteur * plan.canaux * plan.dtype.itemsize * 2
+        if self.en_travers(pose) and not plan.tuile and besoin > systeme.memoire_disponible() - memoire.RESERVE:
+            return textes.ROTATION_BANDES
+        return ''
+
+
+class ImageZones(HorsMemoire):
+    """Image affichée en lisant ses zones."""
+
+    def __init__(self, chemin, plans, budget, annule=None, **champs):
+        super().__init__(chemin, plans, **champs)
+        orientation = self.orientation
         self.budget = budget
         self.fd = os.open(chemin, os.O_RDONLY)
         weakref.finalize(self, os.close, self.fd)
         self.exacts = self.histogramme = None
         self.indisponible = False
+        self.complet = self._besoin_niveaux() <= min(budget, systeme.memoire_disponible())
+        self.demandee = False    # parcours demandé, quand les niveaux ne tiennent pas
+        self.avancement = 0      # du parcours en cours, en pour cent
         self.lecteur, self.erreur = None, None
-        self.etat = (False, False)    # (zone en cours de lecture, niveau montré approché)
+        # (zone en cours de lecture, niveau montré approché, zones écrêtées : None exactes, 0 absentes,
+        # n : marquées par blocs de n pixels)
+        self.etat = (False, False, None)
         self._cache, self._octets_cache = OrderedDict(), 0
         self._verrou = threading.Lock()
         self._zone = None             # (m, boîte, pixels, marques) entièrement lue
@@ -85,12 +129,6 @@ class ImageZones(Charge):
         else:
             h, w = self._fond_fichier.shape[:2]
         return (h, w) if couchee(self.orientation) else (w, h)
-
-    def _boite_fichier(self, m, x0, y0, x1, y1):
-        w, h = self.dims_niveau(m)
-        a = vers_fichier(self.orientation, x0, y0, w, h)
-        b = vers_fichier(self.orientation, x1 - 1, y1 - 1, w, h)
-        return min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]) + 1, max(a[1], b[1]) + 1
 
     @property
     def octets(self):
@@ -157,7 +195,7 @@ class ImageZones(Charge):
 
     def _assembler(self, m, boite):
         """Zone affichée `boite` du niveau m, et vrai si tous ses segments étaient lus."""
-        fx0, fy0, fx1, fy1 = self._boite_fichier(m, *boite)
+        fx0, fy0, fx1, fy1 = self.boite_fichier(*boite, m)
         plan = self.plans[m]
         dst = np.empty((fy1 - fy0, fx1 - fx0, plan.canaux), plan.dtype)
         complet = True
@@ -188,27 +226,35 @@ class ImageZones(Charge):
         W, H = self.largeur, self.hauteur
         n = min(niveau_utile(a), nombre_de_niveaux(W, H) - 1)
         if n and self.exacts is not None:
-            self.etat = (False, False)
+            self.etat = (False, False, None)
             self._demander([], [])
             return Source(self.exacts[n], couleur.TABLE_NIVEAUX, True, 1 << n, 1 << n,
-                                  marques=self.marques[n] if marquer else None)
+                          marques=self.marques[n] if marquer else None)
+        # en réduction sans niveaux exacts : les marques du parcours, au niveau le plus fin qu'il a gardé
+        reduites, bloc, marquage = None, 0, None
+        if marquer and n:
+            marquage = 0
+            if self.marques is not None:
+                niveau = next(k for k in range(n, len(self.marques)) if self.marques[k] is not None)
+                reduites, bloc = self.marques[niveau], 1 << niveau
+                marquage = bloc if niveau > n else None
         m = max(k for k in self.plans if k <= n)
         boite = self._boite(a, largeur, hauteur, m, 2)
         if m >= self.fond_m or (boite[2] - boite[0]) * (boite[3] - boite[1]) > ZONE_MAXI:
-            self.etat = (False, self.fond_m > 0)
+            self.etat = (False, self.fond_m > 0, marquage)
             self._demander([], [])
-            return Source(self._affichage(self.fond), self.il, self.premul,
-                                  1 << self.fond_m, 1 << self.fond_m)
+            return Source(self._affichage(self.fond), self.il, self.premul, 1 << self.fond_m, 1 << self.fond_m,
+                          marques=reduites, bloc=bloc)
         zone = self._zone
         if zone and zone[0] == m and zone[1][0] <= boite[0] and zone[1][1] <= boite[1] \
                 and zone[1][2] >= boite[2] and zone[1][3] >= boite[3]:
             _, lue, pixels, marques = zone
-            self.etat = (False, n > 0)
+            self.etat = (False, n > 0, marquage)
         else:
             lue = self._boite(a, largeur, hauteur, m, MARGE)
             plan = self.plans[m]
-            visibles = [(m, k) for k in plan.segments(*self._boite_fichier(m, *boite))]
-            voisins = [(m, k) for k in plan.segments(*self._boite_fichier(m, *lue))]
+            visibles = [(m, k) for k in plan.segments(*self.boite_fichier(*boite, m))]
+            voisins = [(m, k) for k in plan.segments(*self.boite_fichier(*lue, m))]
             self._demander(visibles, voisins)
             with self._verrou:
                 attente = not all(c in self._cache for c in visibles)
@@ -217,7 +263,7 @@ class ImageZones(Charge):
                     lue = boite    # autour pas encore lu : n'assembler que ce qui se voit
             valeurs, complet = self._assembler(m, lue)
             pixels, marques = self._affichage(valeurs), None
-            self.etat = (attente, n > 0)
+            self.etat = (attente, n > 0, marquage)
             self._zone = (m, lue, pixels, None) if complet else None
             self._reveiller()
         if marquer and n == 0:
@@ -227,9 +273,9 @@ class ImageZones(Charge):
                 if self._zone is not None:
                     self._zone = (m, lue, pixels, marques)
         else:
-            marques = None
+            marques = reduites
         w, h = self.dims_niveau(m)
-        return Source(pixels, self.il, self.premul, 1 << m, 1 << m, lue[0], lue[1], marques, (w, h))
+        return Source(pixels, self.il, self.premul, 1 << m, 1 << m, lue[0], lue[1], marques, (w, h), bloc)
 
     def _demander(self, visibles, voisins):
         with self._verrou:
@@ -271,23 +317,42 @@ class ImageZones(Charge):
         return [int(v) for v in bloc[y - y0, x - x0]]
 
     # calcul en fond
+    def _besoin_niveaux(self):
+        nc, octets = self.valeurs.shape[2], self.valeurs.dtype.itemsize
+        h1, w1 = (self.hauteur + 1) // 2, (self.largeur + 1) // 2
+        return h1 * w1 * (2 * nc + 1) * 4 // 3 + BANDE * self.largeur * (nc * octets + 1) * 2
+
     def calculer(self, annule):
-        """Niveaux réduits exacts, zones écrêtées et histogramme, en un passage sur le fichier."""
+        """Zones écrêtées et histogramme en un passage sur le fichier, avec les niveaux réduits exacts s'ils
+        tiennent en mémoire. annule : un Event ; il peut porter `avancer(part faite)`."""
+        if not self.complet:
+            self._parcourir(annule)
+        elif self._besoin_niveaux() > min(self.budget, systeme.memoire_disponible()):
+            self.indisponible = True
+        else:
+            self._reduire(annule)
+
+    def _blocs(self, largeur, hauteur, annule):
+        """(x, y, valeurs affichées) du fichier, bloc par bloc de la taille donnée."""
+        W, H, fait = self.largeur, self.hauteur, 0
+        for y in range(0, H, hauteur):
+            for x in range(0, W, largeur):
+                verifier(annule)
+                droite, bas = min(x + largeur, W), min(y + hauteur, H)
+                boite = self.boite_fichier(x, y, droite, bas)
+                yield x, y, orienter(self.plans[0].lire(self.fd, *boite, annule, FILS), self.orientation)
+                fait += (droite - x) * (bas - y)
+                if avancer := getattr(annule, 'avancer', None):
+                    avancer(fait / (W * H))
+
+    def _reduire(self, annule):
         W, H, nc = self.largeur, self.hauteur, self.valeurs.shape[2]
         total = nombre_de_niveaux(W, H)
-        h1, w1 = (H + 1) // 2, (W + 1) // 2
-        besoin = h1 * w1 * (2 * nc + 1) * 4 // 3 + BANDE * W * (nc * self.valeurs.dtype.itemsize + 1) * 2
-        if besoin > min(self.budget, systeme.memoire_disponible()):
-            self.indisponible = True
-            return
-        un = np.empty((h1, w1, nc), np.uint16)
-        marques = np.empty((h1, w1), np.uint8)
+        un = np.empty(((H + 1) // 2, (W + 1) // 2, nc), np.uint16)
+        marques = np.empty(un.shape[:2], np.uint8)
         histogramme = 0
-        for y in range(0, H, BANDE):
-            fin = min(y + BANDE, H)
-            boite = self._boite_fichier(0, 0, y, W, fin)
-            valeurs = orienter(self.plans[0].lire(self.fd, *boite, annule, FILS), self.orientation)
-            d = slice(y // 2, (fin + 1) // 2)
+        for _, y, valeurs in self._blocs(W, BANDE, annule):
+            d = slice(y // 2, (y + len(valeurs) + 1) // 2)
             un[d] = noyau.moitie(self._affichage(valeurs), self.il, self.premul)
             m, h = noyau.analyse(valeurs, FILS)
             marques[d] = noyau.reduire(m, FILS)
@@ -298,6 +363,37 @@ class ImageZones(Charge):
             niveaux.append(noyau.moitie(niveaux[-1], couleur.TABLE_NIVEAUX, True))
             reduits.append(noyau.reduire(reduits[-1], FILS))
         self.histogramme, self.exacts, self.marques = histogramme, niveaux, reduits
+
+    def _parcourir(self, annule):
+        """Histogramme de toutes les valeurs ; marques réduites 2^k fois (maximum) pour tenir en mémoire."""
+        W, H, nc = self.largeur, self.hauteur, self.valeurs.shape[2]
+        total, k = nombre_de_niveaux(W, H), 1
+        maxi = min(MARQUES_MAXI, self.budget // 8)
+        while k < total - 1 and -(-W >> k) * -(-H >> k) > maxi:
+            k += 1
+        # blocs alignés sur 2^k : réduits un par un, ils donnent les mêmes marques que l'image entière
+        pas = max(1, BANDE >> k) << k
+        if self.plans[0].tuile:
+            largeur, hauteur = 8 * pas, pas
+        else:    # en bandes : un bloc suit les lignes du fichier, pour ne pas relire chaque bande
+            largeur, hauteur = (pas, H) if couchee(self.orientation) else (W, pas)
+        retenu = -(-W >> k) * -(-H >> k) * 4 // 3
+        passager = min(largeur, W) * min(hauteur, H) * (nc * self.valeurs.dtype.itemsize * 2 + 2)
+        if retenu + passager > systeme.memoire_disponible() - memoire.RESERVE:
+            self.indisponible = True
+            return
+        marques = np.empty((-(-H >> k), -(-W >> k)), np.uint8)
+        histogramme = 0
+        for x, y, valeurs in self._blocs(largeur, hauteur, annule):
+            m, h = noyau.analyse(valeurs, FILS)
+            for _ in range(k):
+                m = noyau.reduire(m, FILS)
+            marques[y >> k:(y >> k) + m.shape[0], x >> k:(x >> k) + m.shape[1]] = m
+            histogramme = histogramme + h
+        niveaux = [None] * k + [marques]
+        while len(niveaux) < total:
+            niveaux.append(noyau.reduire(niveaux[-1], FILS))
+        self.histogramme, self.marques = histogramme, niveaux
 
 
 class Lecteur(Travailleur):

@@ -104,7 +104,10 @@ def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=Non
                 0xff000000 | fond * 0x010101, ecran.lineaire(fond), neg, olc, kl, fils, (s.x0, s.y0))
     ecran.corriger(tampon)
     if s.marques is not None:
-        if s.niveau:    # marques d'une zone : repère ramené à son coin
+        if s.bloc:
+            ax = [v / s.bloc for v in a]
+            etendue = (min(image.largeur / s.bloc, s.marques.shape[1]), min(image.hauteur / s.bloc, s.marques.shape[0]))
+        elif s.niveau:    # marques d'une zone : repère ramené à son coin
             ax[2], ax[5] = ax[2] - s.x0, ax[5] - s.y0
             etendue = (min(etendue[0] - s.x0, s.marques.shape[1]), min(etendue[1] - s.y0, s.marques.shape[0]))
         noyau.marquer(s.marques, ax, etendue, tampon, (OMBRES, LUMIERES), fils)

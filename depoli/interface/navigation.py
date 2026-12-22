@@ -126,7 +126,8 @@ class Navigation(QObject):
                 continue    # chargement périmé, ou de l'autre côté
             self._montre[k] = chemin
             if isinstance(resultat, Illisible):
-                self.vue.vider(textes.ILLISIBLE.format(dossier.nom(chemin), resultat), k)
+                self.vue.vider(textes.ILLISIBLE.format(dossier.nom(chemin), resultat), k,
+                               getattr(resultat, 'image', None))
                 self.a_renseigner.emit()
             elif resultat is not self.vue.images[k]:
                 self._afficher(resultat, k)
@@ -169,12 +170,15 @@ class Navigation(QObject):
     def analyser(self, infos_ouvertes):
         """Demande l'histogramme et les zones écrêtées quand ils sont à montrer.
 
-        Image lue par zones : toujours, pour ses niveaux réduits exacts. Aperçu : rien, l'image complète suit."""
+        Image lue par zones : toujours si ses niveaux réduits exacts tiennent en mémoire, sinon seulement à la
+        demande. Aperçu : rien, l'image complète suit."""
         a = self.vue.actif
         voulues = [self.vue.images[k] for k in (a, 1 - a)
                    if self.vue.aides[k].ecretage or k == a and infos_ouvertes]
         voulues += [i for i in self.vue.images if isinstance(i, zones.ImageZones)]
         for i in voulues:
+            if isinstance(i, zones.ImageZones) and not (i.complet or i.demandee):
+                continue
             if i is not None and not i.apercu and i.marques is None:
                 self.analyse.demander(i)
 
