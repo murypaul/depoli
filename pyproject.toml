@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "depoli"
 dynamic = ["version"]
-description = "Visionneuse d'images lourdes et exactes"
+description = "Visionneuse d'images pour l'imagerie scientifique et les fichiers de grande taille"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = ["PySide6-Essentials", "numpy", "tifffile", "imagecodecs", "Pillow", "pillow-heif"]
