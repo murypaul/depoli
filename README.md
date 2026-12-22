@@ -1,0 +1,50 @@
+# Dépoli
+
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+
+## Installer (depuis le dépôt)
+
+Python 3.12 et gcc. Dépendances : PySide6-Essentials, numpy, tifffile, imagecodecs, Pillow.
+
+```
+python3 -m venv .venv
+.venv/bin/pip install PySide6-Essentials numpy tifffile imagecodecs Pillow pytest pytest-qt ruff
+```
+
+## Compiler le noyau
+
+```
+.venv/bin/python -m depoli.compiler
+```
+
+À refaire après toute modification de `depoli/noyau.c`. Sans lui, Dépoli ne démarre pas.
+
+## Lancer
+
+```
+.venv/bin/python -m depoli [fichier]
+```
+
+La commande `depoli` est déclarée dans `pyproject.toml` ; `.venv/bin/pip install -e .` la crée (pip télécharge alors setuptools). L'installation sur le poste relève du lot 6.
+
+## Touches
+
+| Action | Touche |
+|---|---|
+| 1:1 au pointeur, puis image entière | clic, 1 |
+| Image entière | Ctrl+0, 0 |
+| Zoom, déplacement | molette, + et - ; glisser, Maj + flèches |
+| Image suivante, précédente | Droite ou Page suiv., Gauche ou Page préc. |
+| Première, dernière | Début, Fin |
+| Menu | clic droit, touche Menu, Maj+F10 |
+| Fond sombre | B |
+| Plein écran, retour | F ou F11, Échap |
+| Ouvrir | Ctrl+O |
+
+## Tester
+
+```
+.venv/bin/pytest            # toute la suite, sans fenêtre
+.venv/bin/pytest -s -k n0   # durées affichées
+.venv/bin/ruff check .
+```

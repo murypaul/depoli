@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "depoli"
+version = "0.1.0"
+description = "Visionneuse d'images lourdes et exactes"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["PySide6-Essentials", "numpy", "tifffile", "imagecodecs", "Pillow"]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-qt", "ruff"]
+
+[project.scripts]
+depoli = "depoli.__main__:main"
+
+[tool.setuptools]
+packages = ["depoli"]
+
+[tool.setuptools.package-data]
+depoli = ["noyau.c", "_noyau.so"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+qt_api = "pyside6"
+addopts = "-q -p no:cacheprovider"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["banc", "icones", "maquette"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
