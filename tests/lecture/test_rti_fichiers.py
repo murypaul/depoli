@@ -98,3 +98,10 @@ def test_memoire_controlee(tmp_path, ptm, monkeypatch):
     monkeypatch.setattr(systeme, 'memoire_disponible', lambda: memoire.RESERVE + 100)
     with pytest.raises(erreurs.Illisible, match='mémoire disponible'):
         fichier.charger(ptm[0])
+
+
+def test_projet_relightlab(tmp_path):
+    chemin = tmp_path / 'a.relight'
+    chemin.write_text('{"application": "RelightLab", "images": []}')
+    with pytest.raises(erreurs.Illisible, match='Projet RelightLab'):
+        fichier.charger(str(chemin))

@@ -108,6 +108,8 @@ def _lire(chemin, annule):
         raise Illisible(textes.DOSSIER_SANS_RTI)
     if chemin.lower().endswith(dossier.EXTENSIONS_RTI) or os.path.basename(chemin).lower() == dossier.INFO:
         return rti_fichiers.charger(chemin, annule)
+    if chemin.lower().endswith('.relight'):
+        raise Illisible(textes.PROJET_RELIGHT)
     if chemin.lower().endswith('.nef'):
         return nef.lire(chemin, annule)
     with open(chemin, 'rb') as f:
