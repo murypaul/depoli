@@ -28,7 +28,7 @@ Non gérés : CMJN, Lab, valeurs flottantes, 1 bit. Un message indique la cause.
 
 ## Comparaison
 
-Deux images, ou deux fois le même RTI sous des lumières différentes :
+Deux images, ou deux fois la même avec des réglages différents :
 
 - côte à côte ;
 - avec un rideau, vertical ou horizontal ;

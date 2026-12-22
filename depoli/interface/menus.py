@@ -5,7 +5,6 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from depoli import textes
 from depoli.interface import bureau
-from depoli.lecture import rti
 from depoli.lecture.dossier import nom
 
 
@@ -88,17 +87,17 @@ def menu_choix(fenetre):
     menu = Menu(fenetre)
     vue, navigation = fenetre.vue, fenetre.navigation
     a = vue.actif
-    # le même RTI sous une autre lumière : celui de l'autre côté, ou celui qui est affiché
-    meme = 1 - a if vue.mode else 0
-    if isinstance(vue.images[meme], rti.Rti):
-        menu.addAction(textes.MEME_IMAGE).triggered.connect(
-            lambda _=False, c=navigation.chemins[meme]: fenetre.comparer(c))
     for libelle, pas in ((textes.SUIVANTE, 1), (textes.PRECEDENTE, -1)):
         chemin = navigation.voisine(a, pas)
         if chemin:
             action = menu.addAction(libelle)
             action.setData(menu.fontMetrics().elidedText(nom(chemin), Qt.ElideMiddle, 260))
             action.triggered.connect(lambda _=False, c=chemin: fenetre.comparer(c))
+    # la même image sous d'autres réglages : celle de l'autre côté, ou celle qui est affichée
+    meme = 1 - a if vue.mode else 0
+    if vue.images[meme] is not None:
+        menu.addAction(textes.MEME_IMAGE).triggered.connect(
+            lambda _=False, c=navigation.chemins[meme]: fenetre.comparer(c))
     if menu.actions():
         menu.addSeparator()
     menu.addAction(textes.CHOISIR_FICHIER).triggered.connect(lambda _=False: fenetre.choisir_a_comparer())

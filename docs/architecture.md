@@ -73,7 +73,7 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 
 **HEIF.** pillow-heif, image principale seule. La bibliothèque applique irot, imir et le recadrage ; l'orientation de l'EXIF n'est pas appliquée. 10 et 12 bits : valeurs étendues sur 16 bits (le maximum reste le maximum), lues et affichées dans la profondeur du fichier (`Charge.bits`), copiées sur 16 bits (`Charge.bits_tableau`). Profil : ICC, sinon nclx sRGB ou Display P3 ; un autre nclx donne « Couleur approchée ». Un fichier dont une boîte dépasse la fin est refusé avant décodage : libheif peut rendre des tuiles vertes sans erreur. Une donnée abîmée à l'intérieur d'un fichier complet n'est pas détectée. L'annulation ne coupe pas le décodage en cours.
 
-**Comparaison.** Une seule `Vue`, deux images, un côté actif (rideau horizontal : `couche`, bandes de rangées au lieu de colonnes) ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
+**Comparaison.** Une seule `Vue`, deux images, un côté actif (rideau horizontal : `couche`, bandes de rangées au lieu de colonnes ; « Même image » : le même fichier des deux côtés, à régler séparément en ouvrant le cadenas) ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 
 **Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py`, `lecture/memoire.py` et `lecture/zones.py`.
 
@@ -157,7 +157,6 @@ Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 terme
 - Naturel : le modèle du fichier, sRGB supposé.
 - Relief : normales en fausses couleurs (x rouge, y vert, z bleu ; plat : 128, 128, 255). Normale : solution de trois luminances du modèle sous des lumières à 45° de hauteur, azimuts 90°, 210° et 330°.
 - Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.
-- « Même image » : le même RTI sous deux lumières, cadenas « Lier les réglages » ouvert.
 - Ni histogramme ni zones écrêtées. Valeur sous le pointeur : « Calculé ». Copie : TIFF 8 bits du rendu en cours.
 - Pendant un mouvement, en réduction, le rendu part de coefficients réduits (voir « Mouvement et arrêt »).
 

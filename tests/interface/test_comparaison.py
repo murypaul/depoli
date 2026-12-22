@@ -68,7 +68,7 @@ def test_menu_suivante_precedente_fichier(fenetre, qtbot, serie, ecrire):
     w.dernier_menu.close()
     w.haut.b_comparer.click()
     assert entrees(w.dernier_menu) == [('Image suivante', '2.png'), ('Image précédente', '5.png'),
-                                       ('Choisir un fichier…', None)]
+                                       ('Même image', None), ('Choisir un fichier…', None)]
     w.dernier_menu.close()
     choisir(w, textes.SUIVANTE)
     attendre(qtbot, w)
@@ -177,6 +177,24 @@ def test_reglages_zoom_position_communs(fenetre, qtbot, ecrire):
     touche(w, Qt.Key_Left)    # changer l'image d'un côté ne perd ni le zoom ni les réglages
     attendre(qtbot, w)
     assert (v.zoom(), v.centre()) == (zoom, centre) and v.reglages.negatif
+
+
+def test_meme_image(fenetre, qtbot, ecrire):
+    a = fabrique.hasard(60, 80)
+    w = fenetre(ecrire('m/seule.png', a))
+    next(x for x in menus.menu_choix(w).actions() if x.text() == textes.MEME_IMAGE).trigger()
+    attendre(qtbot, w)
+    v = w.vue
+    assert noms(w) == ['seule.png', 'seule.png'] and v.mode == COTE and None not in v.images
+    w.haut.b_lier.click()    # chaque côté a ses réglages
+    v.activer(1)
+    w.basculer_negatif()
+    assert [x.reglages.negatif for x in v.aides] == [False, True]
+    v.un_pour_un()
+    gauche, droite = v.composer()
+    assert gauche is not None and not np.array_equal(gauche, droite[:, :gauche.shape[1]])
+    v.activer(0)    # en comparaison aussi : celle de l'autre côté
+    assert textes.MEME_IMAGE in [x.text() for x in menus.menu_choix(w).actions()]
 
 
 def test_rideau_horizontal(fenetre, qtbot, ecrire):
