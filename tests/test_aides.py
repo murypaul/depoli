@@ -206,7 +206,7 @@ def test_e2_07_grille_suit_zoom_et_rotation(fenetre, ecrire):
         assert (len(xs), len(ys)) == (7, 5) and xs[0] == ox and ys[0] == oy
         assert xs[3] == int(ox + z * L / 2) and ys[2] == int(oy + z * H / 2)
         capture = pixels(w.vue.grab())
-        y = (ys[0] + ys[1]) // 2    # entre deux rangées : seules les colonnes traversent
+        y = (ys[1] + ys[2]) // 2    # entre deux rangées, sous la pastille : seules les colonnes traversent
         trait = [x for x in range(xs[0] + 3, xs[-1] - 3) if capture[y, x, 0] > 180]
         assert trait == xs[1:-1]
     assert w.vue.dims() == (200, 300)
@@ -467,5 +467,5 @@ def test_menu_desactive_sans_image(fenetre, qtbot, tmp_path):
     (tmp_path / 'x.png').write_bytes(b'rien')
     w = fenetre(tmp_path / 'x.png')
     actions = [a for a in w.menu_image(QPoint()).actions() if not a.isSeparator()]
-    assert [a.isEnabled() for a in actions] == [False, False, True, True, True]
+    assert [a.isEnabled() for a in actions] == [False, False, True, False, True, True]
     assert 'QMenu::item:disabled' in w.styleSheet()

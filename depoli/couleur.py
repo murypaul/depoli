@@ -175,10 +175,15 @@ def _adaptation(source, destination):
 _D50_VERS_D65 = _adaptation(D50, np.array([0.95047, 1.0, 1.08883]))
 
 
+def srgb_code(x):
+    """Lumière linéaire vers code sRGB (0 à 1)."""
+    return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.maximum(x, 0) ** (1 / 2.4) - 0.055)
+
+
 def _negatif():
     """Négatif en codes sRGB, de lumière à lumière ; indice : racine de la lumière."""
     x = np.linspace(0, 1, 65536) ** 2
-    code = 1 - np.where(x <= 0.0031308, 12.92 * x, 1.055 * x ** (1 / 2.4) - 0.055)
+    code = 1 - srgb_code(x)
     return np.ascontiguousarray(_SRGB_COURBE(np.clip(code, 0, 1)), np.float32)
 
 

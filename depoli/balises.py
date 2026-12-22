@@ -1,0 +1,222 @@
+"""Métadonnées de l'original à reprendre dans la copie : TIFF, JPEG, PNG. Lecture seule.
+
+Les entrées sont rendues telles quelles, {balise: (type TIFF, nombre, octets petit-boutistes)}."""
+import io
+import re
+import struct
+import zlib
+from dataclasses import dataclass, field
+
+import numpy as np
+from PIL import Image
+
+from depoli import textes
+
+# répertoire principal : description, appareil, logiciel, date, auteur, droits, XMP, IPTC, champs de Windows
+REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 33432, 33723,
+            40091, 40092, 40093, 40094, 40095)
+EXIF, GPS = 34665, 34853
+# EXIF : note du fabricant (positions absolues), interopérabilité, dimensions (changent avec la rotation)
+EXIF_LAISSEES = (37500, 40965, 40962, 40963)
+TAILLES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
+_UNITES = {3: 2, 4: 4, 5: 4, 8: 2, 9: 4, 10: 4, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
+ENTREE_MAXI = 64 << 20
+
+
+class Illisibles(Exception):
+    """Métadonnées présentes mais illisibles : la copie les perdrait."""
+
+
+@dataclass
+class Balises:
+    principal: dict = field(default_factory=dict)    # tout le répertoire principal
+    exif: dict = field(default_factory=dict)
+    gps: dict = field(default_factory=dict)
+    icc: bytes = None
+
+    def nombre(self, balise, defaut=None):
+        """Premier entier d'une entrée courte ou longue."""
+        e = self.principal.get(balise)
+        if e is None or e[0] not in (3, 4, 16):
+            return defaut
+        return int.from_bytes(e[2][:TAILLES[e[0]]], 'little')
+
+    def reprises(self):
+        """Entrées du répertoire principal à écrire dans la copie."""
+        sortie = {b: e for b, e in self.principal.items() if b in REPRISES}
+        description = sortie.get(270)
+        # description qui décrit les plans du fichier d'origine (tifffile, ImageJ, OME) : fausse dans la copie
+        if description and (description[2].startswith((b'{"shape"', b'ImageJ=')) or b'<OME' in description[2][:2000]):
+            del sortie[270]
+        if 33723 not in sortie and 34377 in self.principal:
+            iptc = _iptc_photoshop(self.principal[34377][2])
+            if iptc:
+                sortie[33723] = (7, len(iptc), iptc)
+        if 700 in sortie:
+            xmp = droit(sortie[700][2])
+            sortie[700] = (1, len(xmp), xmp)
+        return sortie
+
+
+def droit(xmp):
+    """XMP dont l'orientation dit « debout », comme les pixels de la copie."""
+    xmp = re.sub(rb'(tiff:Orientation\s*=\s*["\'])[2-8]', rb'\g<1>1', xmp)
+    return re.sub(rb'(<tiff:Orientation>\s*)[2-8]', rb'\g<1>1', xmp)
+
+
+def _iptc_photoshop(octets):
+    """Ressource 0x0404 (IPTC) d'un bloc Photoshop, ou None."""
+    i = 0
+    while octets[i:i + 4] == b'8BIM' and i + 7 <= len(octets):
+        numero = int.from_bytes(octets[i + 4:i + 6], 'big')
+        i += 6 + (octets[i + 6] + 2 & ~1)    # nom Pascal, complété à une longueur paire
+        taille = int.from_bytes(octets[i:i + 4], 'big')
+        if numero == 0x0404:
+            return octets[i + 4:i + 4 + taille]
+        i += 4 + (taille + 1 & ~1)
+    return None
+
+
+def _boutisme(octets, genre):
+    n = _UNITES.get(genre)
+    return np.frombuffer(octets, f'>u{n}').astype(f'<u{n}').tobytes() if n else octets
+
+
+def repertoire(f, ordre, position, gros):
+    """{balise: (type, nombre, octets)} du répertoire TIFF à `position` du fichier ouvert `f`."""
+    def lire(p, n):
+        f.seek(p)
+        octets = f.read(n)
+        if len(octets) != n:
+            raise Illisibles
+        return octets
+
+    f_nombre, f_entree, f_valeur = ('Q', 'HHQ8s', 'Q') if gros else ('H', 'HHI4s', 'I')
+    largeur = struct.calcsize(ordre + f_nombre)
+    total = struct.unpack(ordre + f_nombre, lire(position, largeur))[0]
+    pas = struct.calcsize(ordre + f_entree)
+    if total > 4096:
+        raise Illisibles
+    table = lire(position + largeur, total * pas)
+    sortie = {}
+    for k in range(total):
+        balise, genre, nombre, valeur = struct.unpack_from(ordre + f_entree, table, k * pas)
+        taille = TAILLES.get(genre, 0) * nombre
+        if not taille or taille > ENTREE_MAXI or balise in (273, 279, 324, 325):    # positions des pixels
+            continue
+        if taille > len(valeur):
+            try:
+                valeur = lire(struct.unpack(ordre + f_valeur, valeur)[0], taille)
+            except (Illisibles, OSError, OverflowError):
+                continue    # une entrée abîmée ne fait pas perdre les autres
+        valeur = valeur[:taille]
+        sortie[balise] = (genre, nombre, _boutisme(valeur, genre) if ordre == '>' else valeur)
+    return sortie
+
+
+def entete(f):
+    """(ordre, position du premier répertoire, BigTIFF) d'une structure TIFF."""
+    f.seek(0)
+    tete = f.read(16)
+    ordre = {b'II': '<', b'MM': '>'}.get(tete[:2])
+    if ordre is None or len(tete) < 8:
+        raise Illisibles
+    gros = struct.unpack_from(ordre + 'H', tete, 2)[0] == 43
+    return ordre, struct.unpack_from(ordre + ('Q' if gros else 'I'), tete, 8 if gros else 4)[0], gros
+
+
+def _tiff(f):
+    ordre, position, gros = entete(f)
+    sortie = Balises(principal=repertoire(f, ordre, position, gros))
+    for balise, nom in ((EXIF, 'exif'), (GPS, 'gps')):
+        e = sortie.principal.get(balise)
+        if e:
+            try:
+                sous = repertoire(f, ordre, int.from_bytes(e[2][:TAILLES[e[0]]], 'little'), gros)
+            except (Illisibles, struct.error):
+                raise Illisibles from None
+            setattr(sortie, nom, sous)
+    if 34675 in sortie.principal:
+        sortie.icc = sortie.principal[34675][2]
+    return sortie
+
+
+def _bloc_exif(octets):
+    """EXIF d'un JPEG ou d'un PNG : une petite structure TIFF."""
+    if not octets:
+        return Balises()
+    if octets.startswith(b'Exif\0\0'):
+        octets = octets[6:]
+    try:
+        return _tiff(io.BytesIO(octets))
+    except struct.error:
+        raise Illisibles from None
+
+
+def _ajouter(sortie, balise, octets, genre=1):
+    if octets:
+        sortie.principal[balise] = (genre, len(octets), octets)
+
+
+def _jpeg(chemin):
+    with Image.open(chemin) as im:
+        sortie = _bloc_exif(im.info.get('exif'))
+        _ajouter(sortie, 700, im.info.get('xmp'))
+        _ajouter(sortie, 33723, (im.info.get('photoshop') or {}).get(0x0404), 7)
+        sortie.icc = im.info.get('icc_profile')
+    return sortie
+
+
+def _png(f):
+    """Blocs du PNG, sans décoder l'image."""
+    f.seek(8)
+    exif, icc, textes_png = None, None, {}
+    while len(tete := f.read(8)) == 8:
+        taille, genre = struct.unpack('>I4s', tete)
+        if genre not in (b'eXIf', b'iCCP', b'tEXt', b'zTXt', b'iTXt') or taille > ENTREE_MAXI:
+            f.seek(taille + 4, 1)
+            continue
+        octets = f.read(taille)
+        f.seek(4, 1)
+        try:
+            if genre == b'eXIf':
+                exif = octets
+                continue
+            cle, reste = octets.split(b'\0', 1)
+            if genre == b'iCCP':
+                icc = zlib.decompress(reste[1:])
+                continue
+            if genre == b'tEXt':
+                texte = reste.decode('latin-1').encode()
+            elif genre == b'zTXt':
+                texte = zlib.decompress(reste[1:]).decode('latin-1').encode()
+            else:    # iTXt : déjà en UTF-8
+                compresse, reste = reste[0], reste[2:]
+                texte = reste.split(b'\0', 2)[2]
+                texte = zlib.decompress(texte) if compresse else texte
+        except (ValueError, IndexError, zlib.error):
+            raise Illisibles from None
+        textes_png[cle] = texte
+    sortie = _bloc_exif(exif)
+    sortie.icc = icc
+    _ajouter(sortie, 700, textes_png.get(b'XML:com.adobe.xmp'))
+    for cle, balise in ((b'Description', 270), (b'Author', 315), (b'Copyright', 33432), (b'Software', 305)):
+        if balise not in sortie.principal and textes_png.get(cle):
+            _ajouter(sortie, balise, textes_png[cle] + b'\0', 2)
+    return sortie
+
+
+def lire(chemin):
+    """Balises de `chemin`. Lève Illisibles, ou OSError."""
+    with open(chemin, 'rb') as f:
+        tete = f.read(8)
+        try:
+            if tete[:2] in (b'II', b'MM'):
+                return _tiff(f)
+            if tete == b'\x89PNG\r\n\x1a\n':
+                return _png(f)
+            if tete[:3] == b'\xff\xd8\xff':
+                return _jpeg(chemin)
+        except (struct.error, SyntaxError, ValueError) as e:
+            raise Illisibles(textes.FORMAT) from e
+    return Balises()

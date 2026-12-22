@@ -7,7 +7,7 @@ import numpy as np
 
 SOURCE = Path(__file__).with_name('noyau.c')
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 2
+ABI = 3
 FILS = max(1, (os.cpu_count() or 1) * 3 // 4)
 COMMANDE = 'python -m depoli.compiler'
 
@@ -33,7 +33,9 @@ def bibliotheque():
         lib.depoli_reduire.argtypes = [p, n, n, p, i]
         lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
         lib.depoli_moitie.argtypes = [p, i, i, i, n, n, p, n, p, i]
-        for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer):
+        lib.depoli_copier.argtypes = [p, i, i, i, n, p, n, p, d, d, p, p, p, n, p, i]
+        for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer,
+                  lib.depoli_copier):
             f.restype = None
         _lib = lib
     return _lib
@@ -73,6 +75,19 @@ def marquer(marques, a, etendue, dst, couleurs, fils=FILS):
     c = np.array(couleurs, np.uint32)
     bibliotheque().depoli_marquer(marques.ctypes.data, W, H, dst.ctypes.data, w, h, a.ctypes.data,
                                   etendue[0], etendue[1], c.ctypes.data, fils)
+
+
+def copier(px, assoc, il, lum, gain, k, vers, retour, ol, fils=FILS):
+    """Tons de la copie : codes du fichier (h, w, c) vers codes du même espace (voir noyau.c)."""
+    px = np.ascontiguousarray(px)
+    d = np.empty_like(px)
+    il, ol, vers, retour = (np.ascontiguousarray(t, np.float64) for t in (il, ol, vers, retour))
+    lum = None if lum is None else np.ascontiguousarray(lum, np.float64)
+    bibliotheque().depoli_copier(px.ctypes.data, px.dtype == np.uint16, px.shape[2], assoc, px.shape[0] * px.shape[1],
+                                 il.ctypes.data, il.shape[1], None if lum is None else lum.ctypes.data, gain, k,
+                                 vers.ctypes.data, retour.ctypes.data, ol.ctypes.data, ol.shape[1], d.ctypes.data,
+                                 fils)
+    return d
 
 
 def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=None, kl=None, fils=FILS,

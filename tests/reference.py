@@ -85,3 +85,25 @@ def chaine(codes, source, ecran, maxi, zoom=1, exposition=0.0, contraste=0, nega
     code = vers_ecran(lin * 2.0 ** exposition, source, ecran) / 255
     k = 1 + contraste / (40 if contraste >= 0 else 110)
     return np.rint(np.clip(.5 + k * (code - .5), 0, 1) * 255)
+
+
+# Lot 5 : les tons d'une copie, dans l'espace du fichier ; contraste sur les codes sRGB.
+def _signe(f, x):
+    return np.sign(x) * f(np.abs(x))
+
+
+def copie(codes, espace, maxi, exposition=0.0, contraste=0, negatif=False, gris=False):
+    """Codes (h, w, 3) du fichier vers codes attendus dans la copie."""
+    lin = lineaire(codes.astype(np.float64), espace, maxi)
+    if negatif:
+        lin = _srgb(1 - _srgb_inv(lin))
+    if gris:
+        lin = np.repeat((lin @ np.array(LUMINANCE[espace]))[..., None], 3, axis=-1)
+    lin = np.clip(lin * 2.0 ** exposition, 0, 1)
+    if contraste:
+        vers = np.linalg.inv(matrice('srgb')) @ matrice(espace)
+        code = _signe(_srgb_inv, lin @ vers.T)
+        k = 1 + contraste / (40 if contraste >= 0 else 110)
+        nouveau = np.clip(.5 + k * (code - .5), np.minimum(code, 0), np.maximum(code, 1))
+        lin = np.clip(_signe(_srgb, nouveau) @ np.linalg.inv(vers).T, 0, 1)
+    return np.rint(ESPACES[espace]['courbe'][1](lin) * maxi)

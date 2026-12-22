@@ -11,7 +11,7 @@
 #include <string.h>
 #include <emmintrin.h>
 
-#define ABI 2
+#define ABI 3
 #define INLINE static inline __attribute__((always_inline))
 
 int depoli_abi(void) { return ABI; }
@@ -405,4 +405,81 @@ void depoli_marquer(const uint8_t *marques, long W, long H, uint32_t *d, long w,
         }
     }
     free(t);
+}
+
+/* Saved copy: tones computed from file codes, written back in the file's own colour space, in double. */
+INLINE double srgb_code(double v)    /* odd extension: out of gamut values survive the round trip */
+{
+    double a = fabs(v), c = a <= 0.0031308 ? 12.92 * a : 1.055 * pow(a, 1 / 2.4) - 0.055;
+    return copysign(c, v);
+}
+
+INLINE double srgb_lin(double c)
+{
+    double a = fabs(c), v = a <= 0.04045 ? a / 12.92 : pow((a + 0.055) / 1.055, 2.4);
+    return copysign(v, c);
+}
+
+INLINE double borne(double v) { return v > 0 ? v < 1 ? v : 1 : 0; }
+
+INLINE void produit(const double *m, double *v)
+{
+    double a = v[0], b = v[1], c = v[2];
+    for (int k = 0; k < 3; k++) v[k] = m[3 * k] * a + m[3 * k + 1] * b + m[3 * k + 2] * c;
+}
+
+/* il: 3 x ni, file code -> linear light (negative included). ol: 3 x no, root of linear light -> code 0..1.
+   lum: NULL, or weights for grey. k: contrast factor on sRGB codes (1: none). vers, retour: linear file RGB
+   to linear sRGB and back. assoc: colour premultiplied by alpha in the file codes. */
+void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const double *il, long ni,
+                   const double *lum, double gain, double k, const double *vers, const double *retour,
+                   const double *ol, long no, void *dst, int fils)
+{
+    const int couleurs = nc <= 2 ? 1 : 3, alpha = nc == 2 || nc == 4;
+    const long maxi = t16 ? 65535 : 255;
+#define LU(p) (t16 ? (long)((const uint16_t *)src)[p] : (long)((const uint8_t *)src)[p])
+#define MIS(p, x) do { if (t16) ((uint16_t *)dst)[p] = (uint16_t)(x); else ((uint8_t *)dst)[p] = (uint8_t)(x); } while (0)
+#pragma omp parallel for schedule(static) num_threads(fils)
+    for (long i = 0; i < n; i++) {
+        const long p = i * nc;
+        const long a = alpha ? LU(p + nc - 1) : maxi;
+        double v[3] = {0, 0, 0};
+        if (alpha) MIS(p + nc - 1, a);
+        if (assoc && !a) {    /* nothing to divide by: the pixel stays as it is */
+            for (int c = 0; c < couleurs; c++) MIS(p + c, LU(p + c));
+            continue;
+        }
+        for (int c = 0; c < couleurs; c++) {
+            long code = LU(p + c);
+            if (assoc) {
+                code = (code * maxi + a / 2) / a;
+                if (code > maxi) code = maxi;
+            }
+            v[c] = il[c * ni + code];
+        }
+        if (lum && couleurs == 3)
+            v[0] = v[1] = v[2] = lum[0] * v[0] + lum[1] * v[1] + lum[2] * v[2];
+        for (int c = 0; c < couleurs; c++) v[c] = borne(v[c] * gain);
+        if (k != 1) {
+            if (couleurs == 3) produit(vers, v);
+            for (int c = 0; c < couleurs; c++) {
+                double code = srgb_code(v[c]), bas = code < 0 ? code : 0, haut = code > 1 ? code : 1;
+                double x = .5 + k * (code - .5);
+                v[c] = srgb_lin(x < bas ? bas : x > haut ? haut : x);
+            }
+            if (couleurs == 3) produit(retour, v);
+        }
+        for (int c = 0; c < couleurs; c++) {
+            const double *table = ol + c * no;
+            double r = sqrt(borne(v[c])) * (no - 1);
+            long j = (long)r;
+            if (j > no - 2) j = no - 2;
+            double code = (table[j] + (r - j) * (table[j + 1] - table[j])) * maxi;
+            long sortie_ = (long)(code + .5);
+            if (assoc) sortie_ = (sortie_ * a + maxi / 2) / maxi;
+            MIS(p + c, sortie_);
+        }
+    }
+#undef LU
+#undef MIS
 }

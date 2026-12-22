@@ -1,5 +1,6 @@
 """Tout ce qui dépend du système : profil d'écran, ouverture du dossier, codes des touches."""
 import ctypes
+import errno
 import os
 import sys
 
@@ -31,6 +32,20 @@ def memoire_disponible():
     except OSError:
         pass
     return 1 << 62    # inconnue : ne rien refuser
+
+
+def renommer_sans_remplacer(source, destination):
+    """Renomme ; lève FileExistsError si `destination` existe, OSError si le système ne sait pas le garantir."""
+    if sys.platform == 'win32':
+        os.rename(source, destination)    # ne remplace jamais sous Windows
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if not hasattr(libc, 'renameat2'):
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+    a_cote, sans_remplacer = -100, 1    # AT_FDCWD, RENAME_NOREPLACE
+    if libc.renameat2(a_cote, os.fsencode(source), a_cote, os.fsencode(destination), sans_remplacer):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
 
 
 def profil_ecran(ecran):

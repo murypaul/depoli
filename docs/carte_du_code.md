@@ -1,6 +1,6 @@
 # Carte du code
 
-Lots 1 à 4. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
+Lots 1 à 5. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 
 | Fichier | Rôle |
 |---|---|
@@ -14,6 +14,9 @@ Lots 1 à 4. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 | `depoli/chargeur.py` | fils de lecture : priorités, abandon, préchargement, budget, liste du dossier |
 | `depoli/dossier.py` | tri naturel |
 | `depoli/vue.py` | une ou deux images : volets, géométrie en pixels physiques, souris, dessin, valeur sous le pointeur, orientation d'affichage, grille |
+| `depoli/copie.py` | **seul module qui écrit** : copie TIFF, fichier provisoire, relecture, mise en place sans écrasement |
+| `depoli/balises.py` | métadonnées de l'original à reprendre (TIFF, JPEG, PNG), lecture seule |
+| `depoli/enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
 | `depoli/analyse.py` | fil des zones écrêtées et de l'histogramme |
 | `depoli/panneaux.py` | barre du bas, curseurs, panneau Infos, raccourcis, étiquettes des vues comparées, ligne du rideau |
 | `depoli/fenetre.py`, `icones.py` | barres, écran sans image, menus, clavier, navigation, comparaison, zones de dépôt |
@@ -38,6 +41,12 @@ Rotation et retournements : seulement dans `a` (`Vue.affine`), permutation sign�
 Zones écrêtées : marques par pixel (valeurs du fichier), pyramide par maximum, peintes après le rendu (`depoli_marquer`).
 
 Moyenne de surface jusqu'à un pas de 2 pixels : poids calculés une fois par colonne et par ligne (`ligne_reduite`), mêmes sommes que le chemin général.
+
+## Copie
+
+`copie.enregistrer` : original inchangé (date, taille), nom libre à la casse près, fichier provisoire créé avec `O_EXCL`, bandes compressées en parallèle avec leur somme de contrôle, EXIF et GPS ajoutés en fin de fichier, relecture, puis `os.link`, à défaut `renameat2(RENAME_NOREPLACE)`, à défaut refus.
+
+Tons : `noyau.c`, `depoli_copier`, en double précision, de l'espace du fichier au même espace. Négatif dans la table d'entrée, gris, exposition, écrêtage au gamut du fichier, contraste sur les codes sRGB (les composantes hors gamut sRGB ne sont pas rabattues), courbe du profil.
 
 ## Très gros fichiers
 

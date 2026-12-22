@@ -1,6 +1,6 @@
 # Dépoli
 
-Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF. Comparaison de deux images, côte à côte ou en rideau. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF. Comparaison de deux images, côte à côte ou en rideau. Les fichiers ouverts ne sont jamais modifiés ; la seule écriture est « Enregistrer une copie », toujours dans un nouveau fichier. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
 
 ## Installer
 
@@ -57,6 +57,17 @@ python3 -m venv .venv
 | Plein écran, retour | F ou F11, Échap |
 | Rideau, quand la ligne a le clavier (Tab) | Gauche, Droite |
 | Ouvrir | Ctrl+O |
+
+## Enregistrer une copie
+
+Bouton de la pastille « Affichage modifié » ou clic droit ; aucune touche. Copie TIFF (deflate, prédicteur) du côté actif : même profondeur, mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Nom proposé : `<nom>_copie.tif`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près.
+
+- Rotation et retournement : pixels de l'original, réarrangés.
+- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste) ; 16 bits si la source est en 16 bits, 8 bits sinon. Le contraste porte sur les codes sRGB : sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition (écrêtées dans son espace) ; Adobe RGB 8 bits, où un canal sombre peut s'écarter de 10 niveaux (un pas de code y en vaut jusqu'à 13) ; fichiers 8 bits linéaires. Profil à tables ou illisible : tons non proposés.
+- Métadonnées reprises : EXIF et GPS, XMP, IPTC, date, auteur, droits, description, appareil, logiciel, champs de Windows. Non reprises : note du fabricant (MakerNote), interopérabilité, dimensions EXIF, vignettes, ressources Photoshop hors IPTC (dont les tracés), balises GeoTIFF, GDAL et privées, descriptions de tifffile, ImageJ ou OME, autres pages, commentaire JPEG, XMP étendu.
+- Pas de copie : NEF (l'image vient de son aperçu JPEG), canaux supplémentaires autres qu'un alpha.
+
+Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Annulation, échec ou fermeture de la fenêtre le retirent ; seul un arrêt brutal (processus tué, coupure) peut en laisser un.
 
 ## Très gros fichiers
 

@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from depoli import analyse, chargeur, lecture, rendu, systeme, textes, zones
+from depoli import analyse, chargeur, copie, lecture, rendu, systeme, textes, zones
+from depoli.enregistrement import Avis, Dialogue, Ecriture
 from depoli.icones import icone
 from depoli.panneaux import Aide, Barre, Curseur, Etiquette, Infos, Nom, Rideau, groupe
 from depoli.vue import COTE, DROITE, FACTEUR, FOND_MOYEN, FOND_SOMBRE, GAUCHE, MIROIR_H, MIROIR_V, RIDEAU, Vue
@@ -49,6 +50,11 @@ QMenu::item { padding: 7px 90px 7px 14px; border-radius: 6px; }
 QMenu::item:selected { background: #383838; }
 QMenu::separator { height: 1px; background: #464646; margin: 5px 0; }
 QMenu::item:disabled { color: #6e6e6e; background: transparent; }
+QDialog { background: #262626; }
+QCheckBox { color: #ededed; spacing: 9px; padding: 4px 0; }
+QCheckBox:disabled { color: #6e6e6e; }
+QDialog QFrame#dialogue { border-radius: 0; }
+QPushButton:disabled { color: #6e6e6e; }
 QToolTip { background: #262626; color: #ededed; border: 1px solid #464646; }
 QSlider { background: transparent; border: 2px solid transparent; border-radius: 7px; min-height: 30px; }
 QSlider:focus { border-color: #d0d0d0; }
@@ -198,6 +204,9 @@ class Fenetre(QWidget):
         self.analyse.fini.connect(self._analyse_faite, Qt.QueuedConnection)
         self.lecteur = zones.Lecteur()
         self.lecteur.arrive.connect(self._zone_lue, Qt.QueuedConnection)
+        self.ecriture = Ecriture()
+        self.ecriture.fini.connect(self._copie_finie, Qt.QueuedConnection)
+        self.dialogue_copie = None
         self.garder = False
         self.infos_ouvertes = False
 
@@ -286,6 +295,11 @@ class Fenetre(QWidget):
         boite.setContentsMargins(12, 3, 4, 3)
         boite.addWidget(modifie)
         boite.addWidget(self.b_retablir)
+        self.b_copie = self._bouton(textes.COPIE_MENU, self.enregistrer_copie)
+        boite.addWidget(self.b_copie)
+        self.avis = Avis(v, self.ecriture_annuler)
+        self.avis.installEventFilter(self)
+        self.avis.annuler.clicked.connect(lambda _=False: self.setFocus())
 
         self.pas = QWidget(v)
         self.pas.setObjectName('pas')
@@ -627,7 +641,11 @@ class Fenetre(QWidget):
 
     def demander_fichier(self):
         dossier = os.path.dirname(self.courant) if self.courant else ''
-        return QFileDialog.getOpenFileName(self, textes.TITRE_OUVRIR, dossier, textes.FILTRE)[0]
+        d = QFileDialog(self, textes.TITRE_OUVRIR, dossier, textes.FILTRE)
+        d.setFileMode(QFileDialog.ExistingFile)
+        d.setLabelText(QFileDialog.Accept, textes.OUVRIR)
+        d.setLabelText(QFileDialog.Reject, textes.COPIE_ANNULER)
+        return d.selectedFiles()[0] if d.exec() else ''
 
     # aides d'analyse
     def basculer_negatif(self):
@@ -682,6 +700,46 @@ class Fenetre(QWidget):
             self.vue.actualiser()
         self._renseigner()
 
+    # enregistrer une copie
+    def copie_possible(self):
+        return not copie.empeche(self.vue.image) and not self.ecriture.occupe()
+
+    def enregistrer_copie(self):
+        """Dialogue pour l'image du côté actif."""
+        if not self.copie_possible():
+            return
+        if self.dialogue_copie is not None:
+            self.dialogue_copie.deleteLater()
+        self.dialogue_copie = Dialogue(self, self.vue.image, self.vue.pose, self.vue.reglages)
+        self.dialogue_copie.accepted.connect(self._lancer_copie)
+        self.dialogue_copie.open()
+
+    def _lancer_copie(self):
+        d = self.dialogue_copie
+        if self.ecriture.occupe():
+            return
+        self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
+        self.ecriture.lancer(d.image, d.destination, *d.choix())
+        self._etat_outils()
+        self.setFocus()
+
+    def ecriture_annuler(self):
+        self.ecriture.annuler()
+
+    def _copie_finie(self, resultat):
+        self.ecriture.termine()
+        if resultat is None:
+            self.avis.hide()
+        elif isinstance(resultat, copie.Echec):
+            self.avis.dire(textes.COPIE_ECHEC.format(resultat))
+        else:
+            self.avis.dire(textes.COPIE_FAITE.format(os.path.basename(resultat)), bref=True)
+            for chemin in self.chemins:    # la copie entre dans la liste du dossier affiché
+                if chemin and os.path.dirname(chemin) == os.path.dirname(resultat):
+                    self.chargeur.lister(chemin)
+                    break
+        self._etat_outils()
+
     def aide_raccourcis(self):
         if self.aide.isVisible():
             self.aide.hide()
@@ -716,12 +774,15 @@ class Fenetre(QWidget):
         self.b_cote.setChecked(v.mode == COTE)
         self.b_rideau.setChecked(v.mode == RIDEAU)
         self.puce.setVisible(v.ref is not None and v.modifie and not plein)
+        self.b_copie.setEnabled(self.copie_possible())
         self.pas.setVisible(v.ref is not None and v.grille and not plein)
         self._placer_flottants()
 
     def _placer_flottants(self):
         self.puce.adjustSize()
         self.puce.move(12, 12)
+        self.avis.adjustSize()
+        self.avis.move(12, self.puce.y() + self.puce.height() + 8 if self.puce.isVisibleTo(self.vue) else 12)
         self.pas.adjustSize()
         v = self.vue
         self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
@@ -888,6 +949,8 @@ class Fenetre(QWidget):
             None,
             (textes.CHANGER_IMAGE if self.vue.mode else textes.COMPARER_AVEC, 'C', lambda: self.ouvrir_choix(ou)),
             None,
+            (textes.COPIE_MENU, '', self.enregistrer_copie),
+            None,
             (textes.COPIER, '', lambda: QApplication.clipboard().setText(chemin)),
             (textes.DOSSIER, '', lambda: self.ouvrir_dossier(chemin)),
         )
@@ -901,6 +964,8 @@ class Fenetre(QWidget):
             a.setData(touche)
             a.triggered.connect(lambda _=False, f=action: f())
             a.setEnabled(self.vue.image is not None or libelle not in (textes.MENU_UN, textes.MENU_ENTIERE))
+            if libelle == textes.COPIE_MENU:
+                a.setEnabled(self.copie_possible())
         return menu
 
     def ouvrir_menu(self, pos, ou):
@@ -921,7 +986,7 @@ class Fenetre(QWidget):
                 y = (self.vue.height() - self.b_prec.height()) // 2
                 self.b_prec.move(10, y)
                 self.b_suiv.move(self.vue.width() - self.b_suiv.width() - 10, y)
-        elif objet in (self.puce, self.pas):
+        elif objet in (self.puce, self.pas, self.avis):
             if e.type() == QEvent.LayoutRequest:
                 self._placer_flottants()
         elif (e.type() == QEvent.KeyPress and isinstance(e, QKeyEvent) and isinstance(objet, QWidget)
@@ -1088,7 +1153,8 @@ class Fenetre(QWidget):
         super().closeEvent(e)
 
     def arreter(self):
-        """Arrête les fils de lecture et de calcul."""
+        """Arrête les fils de lecture, de calcul et d'écriture (le fichier provisoire est retiré)."""
+        self.ecriture.arreter()
         self.chargeur.arreter()
         self.analyse.arreter()
         self.lecteur.arreter()
