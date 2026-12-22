@@ -7,7 +7,7 @@ OUVRIR_BOUTON = 'Ouvrir…'
 OUVRIR = 'Ouvrir'
 OUVRIR_TOUCHE = 'Ouvrir (Ctrl+O)'
 TITRE_OUVRIR = 'Ouvrir une image'
-FILTRE = 'Images (*.tif *.tiff *.jpg *.jpeg *.png *.nef);;Tous les fichiers (*)'
+FILTRE = 'Images et RTI (*.tif *.tiff *.jpg *.jpeg *.png *.nef *.ptm *.rti *.hsh info.json);;Tous les fichiers (*)'
 PLEIN_ECRAN = 'Plein écran'
 PLEIN_ECRAN_TOUCHE = 'Plein écran (F)'
 PRECEDENTE = 'Image précédente'
@@ -173,6 +173,9 @@ TOUCHES = (
     ('Négatif', 'N'),
     ('Nuances de gris', 'M'),
     ("Rétablir l'affichage", 'Retour arrière'),
+    ('RTI : lumière', 'Ctrl+glisser'),
+    ('RTI : lumière, disque au clavier', 'flèches'),
+    ('RTI : lumière de face', 'double-clic sur le disque'),
     ('Grille', 'G'),
     ('Garder zoom et réglages', 'K'),
     ('Comparer, fermer la comparaison', 'C'),
@@ -184,3 +187,38 @@ TOUCHES = (
     ('Raccourcis', 'F1'),
     ('Fermer', 'Échap'),
 )
+
+LUMIERE = 'Lumière'
+LUMIERE_BULLE = 'Lumière (Ctrl+glisser sur l\'image, double-clic : de face)'
+RENDUS = {'naturel': 'Naturel', 'reflets': 'Reflets', 'relief': 'Relief'}
+FORCE = 'Force des reflets'
+LIEE = 'Lumière liée'
+MEME_IMAGE = 'Même image'
+DIRECTION = 'Lumière : azimut {}°, hauteur {}°'
+MENTION_REFLETS = 'Reflets renforcés'
+MENTION_RELIEF = 'Relief : normales en fausses couleurs'
+PIXEL_CALCULE = 'Calculé : {}'
+VARIANTE = 'RTI non géré : {}'
+VERSION_PTM = 'version de PTM'
+PTM_TRANSFORME = 'PTM JPEG avec transformation de plans'
+RTI_AUTRE = 'base autre que HSH'
+RTI_CANAUX = '{} canaux'
+RTI_TERMES = 'HSH à {} termes'
+PLANS = '{} à {} plans'
+PAS_RTI = '{} : ni PTM ni HSH'
+PAS_RELIGHT = 'info.json : pas un RTI Relight'
+DOSSIER_SANS_RTI = 'Dossier sans info.json de Relight'
+EN_TETE = 'en-tête'
+DIMENSIONS_ABSURDES = 'dimensions'
+INFO_ABSURDE = 'info.json incomplet ou incohérent'
+PLAN_ABSENT = '{} absent'
+PLAN_AUTRE = 'plan JPEG d\'une autre taille'
+AUCUNE = 'Aucune'
+VARIANTE_LIGNE = 'Variante'
+COEFFICIENTS = 'Coefficients'
+PAR_CANAL_RTI = '{} par canal'
+PAR_LUMINANCE = '{} de luminance, couleur fixe'
+AU_TOTAL = '{} plans'
+HISTOGRAMME_RTI = 'Indisponible pour un RTI'
+ECRETEES_RTI = 'Zones écrêtées indisponibles pour un RTI'
+COPIE_RTI = 'RTI : valeurs calculées, rendu {}'

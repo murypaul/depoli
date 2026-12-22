@@ -5,11 +5,11 @@ son volet : le rectangle où l'image est centrée, et la bande de colonnes du ta
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from depoli import rendu, textes, zones
+from depoli import rendu, rti, textes, zones
 
 FOND_MOYEN, FOND_SOMBRE = 0x77, 0x1e
 ZOOM_MAXI = 32.0
@@ -23,6 +23,8 @@ TRAIT = '#464646'    # entre les deux vues côte à côte
 # orientation d'affichage (p, q, r, s) : écran = [[p, q], [r, s]] appliquée à l'image
 DROITE, GAUCHE, MIROIR_H, MIROIR_V = (0, -1, 1, 0), (0, 1, -1, 0), (-1, 0, 0, 1), (1, 0, 0, -1)
 DROIT = (1, 0, 0, 1)
+FACE = (0.0, 0.0)    # lumière de face
+REPOS = 120          # ms sans changement avant de refaire le calcul exact d'un RTI réduit
 
 
 def _appliquer(m, x, y):
@@ -54,6 +56,13 @@ class Vue(QWidget):
         self._dims = None          # taille tournée de l'image à laquelle se rapporte le centre
         self.pose, self.miroirs = DROIT, (False, False)
         self.reglages = rendu.NEUTRE
+        self._eteindre()
+        self._exact = False        # vrai : le prochain dessin refait sans approximation
+        self._repos = QTimer(self)
+        self._repos.setSingleShot(True)
+        self._repos.setInterval(REPOS)
+        self._repos.timeout.connect(self.affiner)
+        self._eclaire = False      # Ctrl + glisser en cours
         self.ecretage = False
         self.grille, self.colonnes, self.rangees = False, 6, 4
         self._etats = []
@@ -62,6 +71,7 @@ class Vue(QWidget):
         self._pointeur = None
         self._appui = self._dernier = None
         self._glisse = False
+        self.setFocusPolicy(Qt.ClickFocus)    # un clic sur l'image reprend les flèches à la lumière
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setCursor(Qt.OpenHandCursor)
@@ -85,6 +95,72 @@ class Vue(QWidget):
 
     def cotes(self):
         return (0, 1) if self.mode else (0,)
+
+    # RTI : lumière (repère de l'image, attachée à l'objet) et rendu de chaque côté
+    def _eteindre(self):
+        self.lumieres, self.rendus, self.force, self.liee = [FACE, FACE], [rti.NATUREL] * 2, [rti.FORCE] * 2, True
+
+    def cotes_rti(self):
+        return [k for k in self.cotes() if isinstance(self.images[k], rti.Rti)]
+
+    @property
+    def cote_lumiere(self):
+        """Côté que règlent le disque et les boutons de rendu : l'actif, sinon l'autre ; None sans RTI."""
+        cotes = self.cotes_rti()
+        return (self.actif if self.actif in cotes else cotes[0]) if cotes else None
+
+    def _cibles(self, k):
+        k = self.cote_lumiere if k is None else k
+        return (0, 1) if self.liee or k is None else (k,)
+
+    def direction(self, k=None):
+        """La lumière telle qu'on la voit : (x vers la droite de l'écran, y vers le haut)."""
+        x, y = self.lumieres[self.cote_lumiere or 0 if k is None else k]
+        u, v = _appliquer(self.pose, x, -y)
+        return u + 0.0, 0.0 - v
+
+    def eclairer(self, x, y, k=None):
+        """Place la lumière vue à l'écran en (x, y) ; ramenée au bord du disque si elle en sort."""
+        r = math.hypot(x, y)
+        if r > 1:
+            x, y = x / r, y / r
+        p, q, r, s = self.pose
+        u, v = p * x - r * y, q * x - s * y    # transposée : l'inverse de la pose
+        for c in self._cibles(k):
+            self.lumieres[c] = (u + 0.0, -v + 0.0)
+        self._actualiser()
+
+    def choisir_rendu(self, nom):
+        for c in self._cibles(None):
+            self.rendus[c] = nom
+        self._actualiser()
+
+    def doser(self, force):
+        for c in self._cibles(None):
+            self.force[c] = force
+        self._actualiser()
+
+    def lier(self, liee):
+        """Lier reporte sur les deux côtés la lumière et le rendu du côté réglé."""
+        k = self.cote_lumiere
+        self.liee = liee
+        if liee and k is not None:
+            for t in (self.lumieres, self.rendus, self.force):
+                t[1 - k] = t[k]
+        self._actualiser()
+
+    def montree(self, k, vite=False):
+        """Ce que le rendu lit du côté `k` : l'image, ou le RTI sous sa lumière."""
+        image = self.images[k]
+        if isinstance(image, rti.Rti):
+            return image.eclairer(self.lumieres[k], self.rendus[k], self.force[k], vite)
+        return image
+
+    def affiner(self):
+        """Refait sans approximation ce qui a été rendu pendant un mouvement."""
+        self._repos.stop()
+        self._exact, self._tampon = True, None
+        self.update()
 
     # géométrie, en pixels physiques
     def taille(self):
@@ -221,12 +297,14 @@ class Vue(QWidget):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
         self.images[1], self.messages[1] = None, ''
+        self.lumieres[1], self.rendus[1], self.force[1] = self.lumieres[0], self.rendus[0], self.force[0]
         self._actualiser()
 
     def seul(self):
         """Ferme la comparaison : l'image du côté actif reste."""
         k = self.actif
         self.images, self.messages = [self.images[k], None], [self.messages[k], '']
+        self.lumieres[0], self.rendus[0], self.force[0] = self.lumieres[k], self.rendus[k], self.force[k]
         self.mode, self.actif = '', 0
         if self.ref is not None:
             self._referer(self.dims(0))
@@ -253,6 +331,7 @@ class Vue(QWidget):
         """Image entière, sans rotation ni réglage."""
         self.ajuste, self._dims = True, None
         self.pose, self.miroirs, self.reglages = DROIT, (False, False), rendu.NEUTRE
+        self._eteindre()
 
     def tout(self):
         self.ajuste = True
@@ -318,7 +397,8 @@ class Vue(QWidget):
     # aides d'analyse, à l'écran seulement
     @property
     def modifie(self):
-        return self.pose != DROIT or self.reglages != rendu.NEUTRE
+        return self.pose != DROIT or self.reglages != rendu.NEUTRE or any(
+            self.lumieres[k] != FACE or self.rendus[k] != rti.NATUREL for k in self.cotes_rti())
 
     def _tourner(self, t):
         """Applique t à l'écran ; le point au centre de la fenêtre y reste."""
@@ -351,6 +431,7 @@ class Vue(QWidget):
         p, q, r, s = self.pose
         self._tourner((p, r, q, s))    # transposée : l'inverse
         self.miroirs, self.reglages = (False, False), rendu.NEUTRE
+        self._eteindre()
         self._actualiser()
 
     def ecreter(self, actif):
@@ -377,7 +458,7 @@ class Vue(QWidget):
         self._actualiser()
 
     def _actualiser(self):
-        self._tampon = None
+        self._tampon, self._exact = None, False
         self.update()
         self.change.emit()
         self._signaler()
@@ -390,16 +471,18 @@ class Vue(QWidget):
             return None
         k = self.cote_sous(pos)
         image, s0 = self.images[k], self.volet(k)[2]
-        valeurs = image.valeur(*p)
+        valeurs = self.montree(k).valeur(*p)
         if valeurs is None:    # pas encore lu : aucune valeur approchée
             return None
+        calcule = isinstance(image, rti.Rti)
         bx, by = self.pixel_ecran(pos)
         bx -= s0
         tampon = self.composer()[k]
         if not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
         x, y = image.coordonnees_fichier(*p)
-        return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef}
+        return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef,
+                'calcule': calcule}
 
     def _signaler(self):
         self.survol.emit(None if self._pointeur is None else self.lire(self._pointeur))
@@ -411,10 +494,16 @@ class Vue(QWidget):
         cle = H, tuple(self.volet(k) for k in self.cotes())
         if self._tampon is None or self._cle != cle:
             self._cle, self._tampon = cle, []
+            approche = False
             for k in self.cotes():
-                image, (_, _, s0, s1) = self.images[k], self.volet(k)
+                image, (_, _, s0, s1) = self.montree(k, vite=not self._exact), self.volet(k)
                 self._tampon.append(None if image is None else rendu.rendre(
                     image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond, self.reglages, self.ecretage))
+                approche |= getattr(image, 'approche', False)
+            if approche:
+                self._repos.start()
+            else:
+                self._repos.stop()
             etats = [getattr(i, 'etat', (False, False)) for i in self.images]
             if etats != self._etats:
                 self._etats = etats
@@ -497,6 +586,10 @@ class Vue(QWidget):
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
             self.activer(self.cote_sous(e.position()))
+            if e.modifiers() & Qt.ControlModifier and self.cote_sous(e.position()) in self.cotes_rti():
+                self._eclaire = True
+                self._viser(e.position())
+                return
             self._appui = self._dernier = e.position()
             self._glisse = False
 
@@ -505,6 +598,9 @@ class Vue(QWidget):
 
     def mouseMoveEvent(self, e):
         self._pointeur = e.position()
+        if self._eclaire:
+            self._viser(e.position())
+            return
         if self._appui is not None and self.ref is not None:
             if not self._glisse and (e.position() - self._appui).manhattanLength() >= SEUIL_GLISSER:
                 self._glisse = True
@@ -516,7 +612,19 @@ class Vue(QWidget):
                 return
         self._signaler()
 
+    def _viser(self, pos):
+        """Ctrl + glisser : la lumière vient du point visé, mesuré depuis le centre de la vue."""
+        k = self.cote_lumiere
+        x, L = self.volet(k)[:2]
+        H = self.taille()[1]
+        bx, by = self.pixel_ecran(pos)
+        rayon = max(min(L, H) / 2, 1)
+        self.eclairer((bx - x - L / 2) / rayon, (H / 2 - by) / rayon, k)
+
     def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self._eclaire:
+            self._eclaire = False
+            return
         if e.button() != Qt.LeftButton or self._appui is None:
             return
         self._appui = None

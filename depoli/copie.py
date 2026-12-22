@@ -16,6 +16,7 @@ import numpy as np
 import tifffile
 
 from depoli import balises, couleur, lecture, noyau, rendu, segments, systeme, textes, zones
+from depoli.dossier import INFO
 from depoli.segments import Annule, verifier
 
 DROIT = (1, 0, 0, 1)
@@ -58,8 +59,12 @@ def existe(chemin):
 
 def proposer(source):
     """`<nom>_copie.tif` à côté de l'original, numéroté si ce nom est pris."""
-    dossier, nom = os.path.split(os.path.abspath(source))
-    radical = textes.NOM_COPIE.format(os.path.splitext(nom)[0])
+    dossier, fichier = os.path.split(os.path.abspath(source))
+    if fichier.lower() == INFO:    # Relight : la copie va à côté du dossier, pas parmi ses plans
+        dossier, radical = os.path.split(dossier)
+    else:
+        radical = os.path.splitext(fichier)[0]
+    radical = textes.NOM_COPIE.format(radical)
     try:
         pris = set(map(_plat, os.listdir(dossier)))    # listé une fois : un dossier du NAS peut être long
     except OSError:
@@ -341,8 +346,11 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
         _intact(image)
         if existe(destination):
             raise Echec(textes.NOM_PRIS)
+        calculee = getattr(image, 'calculee', False)
+        if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
+            image = image.figer()
         try:
-            source = balises.lire(image.chemin)
+            source = balises.Balises() if calculee else balises.lire(image.chemin)
         except balises.Illisibles:
             raise Echec(textes.METADONNEES) from None
         champs, inverse = _champs(image, source, pose, reglages)

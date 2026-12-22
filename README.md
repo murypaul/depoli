@@ -1,6 +1,6 @@
 # Dépoli
 
-Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF. Comparaison de deux images, côte à côte ou en rideau. Les fichiers ouverts ne sont jamais modifiés ; la seule écriture est « Enregistrer une copie », toujours dans un nouveau fichier. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF, RTI (PTM, HSH, Relight). Comparaison de deux images, côte à côte ou en rideau. Les fichiers ouverts ne sont jamais modifiés ; la seule écriture est « Enregistrer une copie », toujours dans un nouveau fichier. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
 
 ## Installer
 
@@ -56,7 +56,20 @@ python3 -m venv .venv
 | Fond sombre | B |
 | Plein écran, retour | F ou F11, Échap |
 | Rideau, quand la ligne a le clavier (Tab) | Gauche, Droite |
+| Lumière d'un RTI | Ctrl+glisser ; flèches sur le disque, double-clic : de face |
 | Ouvrir | Ctrl+O |
+
+## RTI
+
+Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 termes), dossier Relight (`info.json` : ptm et hsh en rgb ou lrgb, rbf en mycc). Un dossier Relight s'ouvre par son `info.json` ou par dépôt du dossier. PTM compressé JPEG : lu d'après le code de Relight, jamais essayé sur un fichier réel.
+
+- Lumière : disque en haut à droite (glisser, flèches quand il a le clavier, double-clic : de face), ou Ctrl+glisser sur l'image. Barre d'état : azimut (0° en haut de l'écran, sens horaire) et hauteur sur le plan de l'image (90° : de face). La lumière reste attachée à l'objet quand l'affichage tourne.
+- Naturel : le modèle du fichier, sRGB supposé.
+- Relief : normales en fausses couleurs (x rouge, y vert, z bleu ; plat : 128, 128, 255). Normale = solution de trois luminances du modèle sous des lumières à 45° de hauteur, azimuts 90°, 210° et 330°.
+- Reflets : (1 - f) x naturel + f x max(n . h, 0)^16, sur les codes sRGB ; h : demi-direction entre la lumière et l'oeil ; f : force, 50 % au départ.
+- Comparer, « Même image » : le même RTI sous deux lumières, avec « Lumière liée » décochée.
+- Pas d'histogramme ni de zones écrêtées (les valeurs dépendent de la lumière). Valeur sous le pointeur : « Calculé ». Copie : TIFF 8 bits du rendu en cours.
+- Pendant un mouvement, en réduction, le rendu part de coefficients réduits (et parfois d'un niveau plus grossier) ; le calcul exact revient 120 ms après l'arrêt.
 
 ## Enregistrer une copie
 

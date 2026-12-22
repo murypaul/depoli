@@ -1,6 +1,6 @@
 # Carte du code
 
-Lots 1 à 5. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
+Lots 1 à 5 et 8. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 
 | Fichier | Rôle |
 |---|---|
@@ -17,6 +17,7 @@ Lots 1 à 5. Une seule chaîne de rendu : `noyau.c`, appelée par `rendu.py`.
 | `depoli/copie.py` | **seul module qui écrit** : copie TIFF, fichier provisoire, relecture, mise en place sans écrasement |
 | `depoli/balises.py` | métadonnées de l'original à reprendre (TIFF, JPEG, PNG), lecture seule |
 | `depoli/enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
+| `depoli/rti.py` | RTI : lecture PTM, HSH, Relight ; `Rti` (plans 8 bits et réductions), `Eclairage` (source de pixels sous une lumière), poids, normales |
 | `depoli/analyse.py` | fil des zones écrêtées et de l'histogramme |
 | `depoli/panneaux.py` | barre du bas, curseurs, panneau Infos, raccourcis, étiquettes des vues comparées, ligne du rideau |
 | `depoli/fenetre.py`, `icones.py` | barres, écran sans image, menus, clavier, navigation, comparaison, zones de dépôt |
@@ -41,6 +42,16 @@ Rotation et retournements : seulement dans `a` (`Vue.affine`), permutation sign�
 Zones écrêtées : marques par pixel (valeurs du fichier), pyramide par maximum, peintes après le rendu (`depoli_marquer`).
 
 Moyenne de surface jusqu'à un pas de 2 pixels : poids calculés une fois par colonne et par ligne (`ligne_reduite`), mêmes sommes que le chemin général.
+
+## RTI
+
+Plans de coefficients (n, h, w) en 8 bits, ligne du haut d'abord. Toute variante se ramène à : trois accumulateurs `c0 + somme de g x octet`, puis soit rien (RGB), soit matrice YCC, soit produit par la couleur fixe (LRGB). La normale est aussi linéaire dans les octets (trois luminances sous trois lumières). `depoli_eclairer` calcule les codes sRGB 8 bits d'une zone ; la suite est la chaîne ordinaire (`rendu.rendre` lit `Eclairage.source` comme `Charge.source`).
+
+- Zoom de plus de 50 % : codes calculés au niveau 0 sur la zone visible, exacts.
+- En deçà, en mouvement : coefficients réduits (moyenne 2x2). À l'arrêt (`Vue.affiner`, 120 ms) : image entière calculée puis réduite en lumière linéaire, gardée pour les deux dernières lumières (`Rti.exact`).
+- En mouvement et calcul trop long (`Eclairage.source`) : un niveau plus grossier.
+- Lumière dans le repère de l'image (`Vue.lumieres`), convertie par la pose à l'écran (`Vue.direction`, `Vue.eclairer`).
+- Widgets : `panneaux.Lampe` et `Disque`.
 
 ## Copie
 

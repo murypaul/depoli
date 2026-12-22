@@ -7,7 +7,7 @@ import numpy as np
 
 SOURCE = Path(__file__).with_name('noyau.c')
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 3
+ABI = 4
 FILS = max(1, (os.cpu_count() or 1) * 3 // 4)
 COMMANDE = 'python -m depoli.compiler'
 
@@ -34,8 +34,11 @@ def bibliotheque():
         lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
         lib.depoli_moitie.argtypes = [p, i, i, i, n, n, p, n, p, i]
         lib.depoli_copier.argtypes = [p, i, i, i, n, p, n, p, d, d, p, p, p, n, p, i]
+        lib.depoli_repartir.argtypes = [p, n, i, p, p, n, i]
+        lib.depoli_reduire_plans.argtypes = [p, i, n, n, p, i]
+        lib.depoli_eclairer.argtypes = [p, i, n, n, n, n, n, n, p, p, p, p, p, p, i, ctypes.c_float, p, p, i]
         for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer,
-                  lib.depoli_copier):
+                  lib.depoli_copier, lib.depoli_repartir, lib.depoli_reduire_plans, lib.depoli_eclairer):
             f.restype = None
         _lib = lib
     return _lib
@@ -87,6 +90,34 @@ def copier(px, assoc, il, lum, gain, k, vers, retour, ol, fils=FILS):
                                  il.ctypes.data, il.shape[1], None if lum is None else lum.ctypes.data, gain, k,
                                  vers.ctypes.data, retour.ctypes.data, ol.ctypes.data, ol.shape[1], d.ctypes.data,
                                  fils)
+    return d
+
+
+def repartir(src, pixels, vers, dst, debut, fils=FILS):
+    """n composantes entrelacées de `pixels` pixels vers les plans dst (N, h, w), à partir du pixel `debut`."""
+    vers = np.ascontiguousarray(vers, np.int32)
+    bibliotheque().depoli_repartir(src.ctypes.data, pixels, len(vers), vers.ctypes.data, dst.ctypes.data + debut,
+                                   dst.shape[1] * dst.shape[2], fils)
+
+
+def reduire_plans(plans, fils=FILS):
+    """Niveau suivant d'une pile de plans (n, h, w) : moyenne 2x2."""
+    n, h, w = plans.shape
+    d = np.empty((n, (h + 1) // 2, (w + 1) // 2), np.uint8)
+    bibliotheque().depoli_reduire_plans(plans.ctypes.data, n, w, h, d.ctypes.data, fils)
+    return d
+
+
+def eclairer(plans, zone, g, c0, m=None, base=None, k=None, k0=None, mode=0, force=0.0, demi=None, fils=FILS):
+    """Codes (h, w, 3) de la zone (x0, y0, w, h) des plans (n, H, W) sous une lumière (voir noyau.c)."""
+    n, H, W = plans.shape
+    x0, y0, w, h = zone
+    d = np.empty((h, w, 3), np.uint8)
+    t = [None if a is None else np.ascontiguousarray(a, np.int32 if i == 3 else np.float32)
+         for i, a in enumerate((g, c0, m, base, k, k0, demi))]
+    g, c0, m, base, k, k0, demi = (None if a is None else a.ctypes.data for a in t)
+    bibliotheque().depoli_eclairer(plans.ctypes.data, n, W, H, x0, y0, w, h, g, c0, m, base, k, k0, mode, force,
+                                   demi, d.ctypes.data, fils)
     return d
 
 

@@ -69,6 +69,10 @@ class Dialogue(QDialog):
         self.resume.setWordWrap(True)
         boite.addWidget(titre)
         boite.addWidget(self.resume)
+        if getattr(image, 'calculee', False):
+            self.calcule = QLabel(textes.COPIE_RTI.format(textes.RENDUS[image.cle[1]].lower()))
+            self.calcule.setObjectName('discret')
+            boite.addWidget(self.calcule)
 
         self.c_rotation = QCheckBox(textes.COPIE_ROTATION)
         self.c_rotation.setChecked(pose != copie.DROIT)

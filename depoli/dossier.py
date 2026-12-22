@@ -3,7 +3,14 @@ import os
 import re
 import unicodedata
 
-EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.nef')
+EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.nef', '.ptm', '.rti', '.hsh')
+INFO = 'info.json'    # un RTI Relight : le dossier entier, ouvert par ce fichier
+
+
+def nom(chemin):
+    """Nom à l'écran : celui du dossier pour un Relight."""
+    base = os.path.basename(chemin)
+    return os.path.basename(os.path.dirname(os.path.abspath(chemin))) if base.lower() == INFO else base
 
 
 def _naturel(texte):
@@ -21,7 +28,9 @@ def cle(nom):
 
 def lister(chemin):
     """Chemins des images du dossier de `chemin`, triés ; `chemin` y figure toujours."""
-    dossier, nom = os.path.split(os.path.abspath(chemin))
+    dossier, fichier = os.path.split(os.path.abspath(chemin))
+    if fichier.lower() == INFO:    # ses voisins sont ses propres plans
+        return [os.path.join(dossier, fichier)]
     noms = set()
     try:
         with os.scandir(dossier) as entrees:
@@ -30,5 +39,5 @@ def lister(chemin):
                     noms.add(e.name)
     except OSError:
         pass
-    noms.add(nom)
+    noms.add(fichier)
     return [os.path.join(dossier, n) for n in sorted(noms, key=cle)]

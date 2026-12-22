@@ -1,4 +1,5 @@
 """La fenêtre : barres, écran sans image, menu, clavier, navigation."""
+import math
 import os
 from pathlib import Path
 
@@ -16,10 +17,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from depoli import analyse, chargeur, copie, lecture, rendu, systeme, textes, zones
+from depoli import analyse, chargeur, copie, lecture, rendu, rti, systeme, textes, zones
+from depoli.dossier import nom as nom_affiche
 from depoli.enregistrement import Avis, Dialogue, Ecriture
 from depoli.icones import icone
-from depoli.panneaux import Aide, Barre, Curseur, Etiquette, Infos, Nom, Rideau, groupe
+from depoli.panneaux import Aide, Barre, Curseur, Disque, Etiquette, Infos, Lampe, Nom, Rideau, groupe
 from depoli.vue import COTE, DROITE, FACTEUR, FOND_MOYEN, FOND_SOMBRE, GAUCHE, MIROIR_H, MIROIR_V, RIDEAU, Vue
 
 ICONES = Path(__file__).resolve().parent.parent / 'icones'
@@ -209,6 +211,7 @@ class Fenetre(QWidget):
         self.dialogue_copie = None
         self.garder = False
         self.infos_ouvertes = False
+        self._rendus = []
 
         self._construire()
         fond = FOND_SOMBRE if self.preferences.value('fond_sombre', False, bool) else FOND_MOYEN
@@ -321,7 +324,8 @@ class Fenetre(QWidget):
             for w in (nom, moins, valeur, plus):
                 boite.addWidget(w)
             boite.addSpacing(8)
-        for w in (self.puce, self.pas):
+        self.lampe = Lampe(v)
+        for w in (self.puce, self.pas, self.lampe):
             w.setAttribute(Qt.WA_StyledBackground)
             w.setAttribute(Qt.WA_NoMousePropagation)    # un clic ou la molette n'atteint pas l'image
             w.setCursor(Qt.ArrowCursor)
@@ -404,6 +408,8 @@ class Fenetre(QWidget):
         self.pixel, self.dimensions, self.pages, self.profil = QLabel(), QLabel(), QLabel(), Nom()
         self.profil.setObjectName('discret')
         self.legende = Nom()
+        self.direction = QLabel()
+        self.direction.hide()
         self.mentions = QLabel()
         e.addWidget(self.teinte)
         e.addSpacing(-12)
@@ -412,6 +418,7 @@ class Fenetre(QWidget):
         e.addWidget(self.pages)
         e.addWidget(self.profil)
         e.addStretch(1)
+        e.addWidget(self.direction)
         e.addWidget(self.legende)
         e.addWidget(self.mentions)
         self.teinte.hide()
@@ -440,8 +447,14 @@ class Fenetre(QWidget):
         self._etat_outils()
 
     # navigation
-    def ouvrir(self, chemin):
+    @staticmethod
+    def _chemin(chemin):
+        """Chemin absolu ; un dossier Relight s'ouvre par son info.json."""
         chemin = os.path.abspath(chemin)
+        return (rti.info_dans(chemin) or chemin) if os.path.isdir(chemin) else chemin
+
+    def ouvrir(self, chemin):
+        chemin = self._chemin(chemin)
         if self.vue.mode:
             self._quitter_comparaison()
         self._vide(False)
@@ -459,9 +472,9 @@ class Fenetre(QWidget):
 
     def _nommer(self):
         """Nom, titre et position suivent le côté actif."""
-        nom = os.path.basename(self.courant)
-        self.nom.dire(nom)
-        self.setWindowTitle(f'{nom} - {textes.APPLICATION}')
+        titre = nom_affiche(self.courant)
+        self.nom.dire(titre)
+        self.setWindowTitle(f'{titre} - {textes.APPLICATION}')
         self._placer_position()
         self._placer_flottants()
 
@@ -505,7 +518,7 @@ class Fenetre(QWidget):
                 continue    # chargement périmé, ou de l'autre côté
             self._montre[k] = chemin
             if isinstance(resultat, lecture.Illisible):
-                self.vue.vider(textes.ILLISIBLE.format(os.path.basename(chemin), resultat), k)
+                self.vue.vider(textes.ILLISIBLE.format(nom_affiche(chemin), resultat), k)
                 self._renseigner()
             elif resultat is not self.vue.images[k]:
                 self._afficher(resultat, k)
@@ -557,7 +570,7 @@ class Fenetre(QWidget):
     # comparaison
     def comparer(self, chemin):
         """Hors comparaison, `chemin` arrive à droite ; en comparaison, il remplace le côté actif."""
-        chemin = os.path.abspath(chemin)
+        chemin = self._chemin(chemin)
         if not self.vue.mode:
             self._montre[1] = None
             self.chemins[1] = chemin
@@ -602,11 +615,16 @@ class Fenetre(QWidget):
         """Image à comparer : la voisine dans le dossier du côté actif, ou un fichier."""
         menu = Menu(self)
         a = self.vue.actif
+        # le même RTI sous une autre lumière : celui de l'autre côté, ou celui qui est affiché
+        meme = 1 - a if self.vue.mode else 0
+        if isinstance(self.vue.images[meme], rti.Rti):
+            menu.addAction(textes.MEME_IMAGE).triggered.connect(
+                lambda _=False, c=self.chemins[meme]: self.comparer(c))
         for libelle, pas in ((textes.SUIVANTE, 1), (textes.PRECEDENTE, -1)):
             chemin = self._voisine(a, pas)
             if chemin:
                 action = menu.addAction(libelle)
-                action.setData(menu.fontMetrics().elidedText(os.path.basename(chemin), Qt.ElideMiddle, 260))
+                action.setData(menu.fontMetrics().elidedText(nom_affiche(chemin), Qt.ElideMiddle, 260))
                 action.triggered.connect(lambda _=False, c=chemin: self.comparer(c))
         if menu.actions():
             menu.addSeparator()
@@ -710,7 +728,8 @@ class Fenetre(QWidget):
             return
         if self.dialogue_copie is not None:
             self.dialogue_copie.deleteLater()
-        self.dialogue_copie = Dialogue(self, self.vue.image, self.vue.pose, self.vue.reglages)
+        image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
+        self.dialogue_copie = Dialogue(self, image, self.vue.pose, self.vue.reglages)
         self.dialogue_copie.accepted.connect(self._lancer_copie)
         self.dialogue_copie.open()
 
@@ -775,6 +794,11 @@ class Fenetre(QWidget):
         self.b_rideau.setChecked(v.mode == RIDEAU)
         self.puce.setVisible(v.ref is not None and v.modifie and not plein)
         self.b_copie.setEnabled(self.copie_possible())
+        eclaire = v.cote_lumiere is not None
+        if eclaire:
+            self.lampe.montrer(v)
+        self.lampe.setVisible(eclaire and not plein)
+        self._diriger()
         self.pas.setVisible(v.ref is not None and v.grille and not plein)
         self._placer_flottants()
 
@@ -785,13 +809,15 @@ class Fenetre(QWidget):
         self.avis.move(12, self.puce.y() + self.puce.height() + 8 if self.puce.isVisibleTo(self.vue) else 12)
         self.pas.adjustSize()
         v = self.vue
+        self.lampe.adjustSize()
+        self.lampe.move(v.width() - self.lampe.width() - 12, 12)
         self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
         for k, e in enumerate(self.etiquettes):
             chemin = self.chemins[k]
             e.setVisible(bool(v.mode) and chemin is not None)
             if not v.mode or chemin is None:
                 continue
-            e.dire(os.path.basename(chemin), k == v.actif, int(v.width() * .46))
+            e.dire(nom_affiche(chemin), k == v.actif, int(v.width() * .46))
             x = 12 if k == 0 else v.width() - e.width() - 12
             e.move(x, v.height() - e.height() - 12)
             if self.pas.geometry().intersects(e.geometry()):
@@ -800,6 +826,18 @@ class Fenetre(QWidget):
         if v.mode == RIDEAU:
             self.rideau.placer(v.rect_cote(1).left())
             self.rideau.raise_()
+
+    def _diriger(self):
+        """Direction de la lumière en barre d'état : azimut horaire depuis le haut, hauteur sur l'image."""
+        k = self.vue.cote_lumiere
+        texte = ''
+        if k is not None:
+            x, y = self.vue.direction(k)
+            azimut = round(math.degrees(math.atan2(x, y))) % 360
+            hauteur = round(math.degrees(math.acos(min(math.hypot(x, y), 1.0))))
+            texte = textes.DIRECTION.format(azimut, hauteur)
+        self.direction.setText(texte)
+        self.direction.setVisible(bool(texte))
 
     # affichage des informations
     def _placer_position(self):
@@ -830,6 +868,11 @@ class Fenetre(QWidget):
             self.profil.dire('' if i.sans_profil else i.profil.nom)
             if i.sans_profil:
                 mentions.append(textes.SANS_PROFIL)
+        rendus = {self.vue.rendus[k] for k in self.vue.cotes_rti()}
+        if rti.REFLETS in rendus:
+            mentions.append(textes.MENTION_REFLETS)
+        if rti.RELIEF in rendus:
+            mentions.append(textes.MENTION_RELIEF)
         if self.vue.ecran.sans_profil:
             mentions.append(textes.ECRAN_SANS_PROFIL)
         if (i is not None and i.approchee) or self.vue.ecran.approchee:
@@ -840,7 +883,9 @@ class Fenetre(QWidget):
         if self.infos_ouvertes:
             self.infos.montrer(i, self.vue.ecran)
         legende = ''
-        affichees = [x for x in self.vue.images if x is not None]
+        affichees = [x for x in self.vue.images if x is not None and not isinstance(x, rti.Rti)]
+        if self.vue.ecretage and self.vue.cotes_rti() and not affichees:
+            legende = textes.ECRETEES_RTI
         if affichees and self.vue.ecretage:
             sans = [x for x in affichees if x.marques is None]
             if not sans:
@@ -857,11 +902,13 @@ class Fenetre(QWidget):
         """La légende et les mentions passent avant les dimensions et le profil, que le panneau redit."""
         i = self.vue.image
         reste = self.width() - PLACE_PIXEL - self.mentions.sizeHint().width() - 90
+        if self.direction.text():
+            reste -= self.direction.sizeHint().width()
         if self.legende.complet:
             reste -= self.legende.sizeHint().width()
-        self.dimensions.setVisible(i is not None and (not self.legende.complet
-                                                      or reste >= self.dimensions.sizeHint().width()))
-        self.profil.setVisible(not self.legende.complet
+        serre = bool(self.legende.complet or self.direction.text())
+        self.dimensions.setVisible(i is not None and (not serre or reste >= self.dimensions.sizeHint().width()))
+        self.profil.setVisible(not serre
                                or reste - self.dimensions.sizeHint().width() >= self.profil.sizeHint().width())
 
     def _zoom_change(self):
@@ -879,6 +926,10 @@ class Fenetre(QWidget):
         self.b_un.setChecked(un)
         self.b_ajuster.setChecked(tout)
         self._etat_outils()
+        rendus = [v.rendus[k] for k in v.cotes_rti()]    # les mentions les disent
+        if rendus != self._rendus:
+            self._rendus = rendus
+            self._renseigner()
 
     def _pixel(self, p):
         self.teinte.setVisible(p is not None)
@@ -894,6 +945,8 @@ class Fenetre(QWidget):
             texte += textes.ALPHA.format(v[-1])
         if p['nef']:
             texte = textes.PIXEL_NEF.format(texte)
+        if p['calcule']:
+            texte = textes.PIXEL_CALCULE.format(texte)
         self.pixel.setText(texte)
         self.teinte.setStyleSheet(f'background: #{p["couleur"]:06x}; border: 1px solid #464646; border-radius: 3px;')
 
@@ -986,13 +1039,14 @@ class Fenetre(QWidget):
                 y = (self.vue.height() - self.b_prec.height()) // 2
                 self.b_prec.move(10, y)
                 self.b_suiv.move(self.vue.width() - self.b_suiv.width() - 10, y)
-        elif objet in (self.puce, self.pas, self.avis):
+        elif objet in (self.puce, self.pas, self.avis, self.lampe):
             if e.type() == QEvent.LayoutRequest:
                 self._placer_flottants()
         elif (e.type() == QEvent.KeyPress and isinstance(e, QKeyEvent) and isinstance(objet, QWidget)
               and objet.window() is self and not isinstance(objet, QMenu)):
             fleches = (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down)
-            if isinstance(objet, Curseur | Rideau) and e.key() in fleches and not e.modifiers() & Qt.ShiftModifier:
+            regle = isinstance(objet, Curseur | Rideau | Disque)
+            if regle and e.key() in fleches and not e.modifiers() & Qt.ShiftModifier:
                 return False    # les flèches règlent le curseur qui a le clavier
             return self.touche(e)
         return False
@@ -1104,7 +1158,7 @@ class Fenetre(QWidget):
         if n > 2 or self.courant is None:
             return [textes.OUVRIR]
         if self.vue.mode:
-            return [textes.REMPLACER.format(os.path.basename(c)) for c in self.chemins]
+            return [textes.REMPLACER.format(nom_affiche(c)) for c in self.chemins]
         return [textes.OUVRIR, textes.COMPARER]
 
     def _visee(self, zones, e):

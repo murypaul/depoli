@@ -541,6 +541,12 @@ def _nef(chemin, annule):
 
 
 def _lire(chemin, annule):
+    from depoli import dossier, rti
+
+    if os.path.isdir(chemin):
+        raise Illisible(textes.DOSSIER_SANS_RTI)
+    if chemin.lower().endswith(rti.EXTENSIONS) or os.path.basename(chemin).lower() == dossier.INFO:
+        return rti.charger(chemin, annule)
     if chemin.lower().endswith('.nef'):
         return _nef(chemin, annule)
     with open(chemin, 'rb') as f:

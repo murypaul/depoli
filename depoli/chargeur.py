@@ -176,11 +176,11 @@ class Chargeur(QObject):
                 utile &= not (saute and chemin in self._voulus[:self._gardees])    # devenue l'image demandée
                 if utile:
                     self._faits.add(chemin)
-                    if isinstance(resultat, lecture.Charge):
+                    if isinstance(resultat, lecture.Illisible):
+                        self._cache.pop(chemin, None)
+                    elif resultat is not None:    # Charge ou Rti
                         self._cache[chemin] = resultat
                         self._reduire()
-                    elif resultat is not None:
-                        self._cache.pop(chemin, None)
                 self._verrou.notify_all()
             if utile and resultat is not None and not self._arret:
                 self.charge.emit(chemin, resultat)

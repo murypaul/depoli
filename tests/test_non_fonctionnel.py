@@ -14,7 +14,7 @@ from outils import touche
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
-from depoli import analyse, compiler, lecture, noyau, rendu
+from depoli import analyse, compiler, lecture, noyau, rendu, rti
 from depoli.vue import DROITE
 
 RACINE = Path(__file__).parent.parent
@@ -198,3 +198,34 @@ def test_n09_compilation_et_noyau_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(noyau, 'BIBLIOTHEQUE', tmp_path / 'absent.so')
     with pytest.raises(noyau.NoyauAbsent, match='python -m depoli.compiler'):
         noyau.bibliotheque()
+
+
+@pytest.mark.parametrize('genre', ['ptm', 'hsh'])
+def test_e8_05_n01_lumiere_tiree(fenetre, genre):
+    """RTI de 19,6 Mpx, fenêtre 1920 x 1080 : chaque pas de lumière est rendu et dessiné."""
+    n = 9 if genre == 'ptm' else 27
+    plans = np.random.default_rng(0).integers(0, 256, (n, 3739, 5229), np.uint8)
+    espace = 'lrgb' if genre == 'ptm' else 'rgb'
+    image = rti.Rti('synthese', plans, np.full(n, .5 / 255), np.full(n, .02), genre, espace, genre, '', (0, 0), 0)
+    w = fenetre(taille=(1920, 1080))
+    w._vide(False)
+    w.vue.montrer(image)
+    QApplication.processEvents()
+    assert w.vue.isVisible() and w.vue.width() > 1800
+    k = [0]
+
+    def pas():
+        k[0] += 1
+        w.vue.eclairer(.01 * k[0], .3)
+        w.vue.repaint()
+        assert w.vue._tampon is not None    # le dessin a bien calculé
+
+    for mode in rti.RENDUS:
+        w.vue.choisir_rendu(mode)
+        for z in (None, .51, 1.0):
+            w.vue.tout()
+            if z:
+                w.vue.zoomer(z / w.vue.zoom())
+            ms = _mediane(pas)
+            print(f'N1 RTI {genre} {mode} zoom {z or "entière"} : {ms:.1f} ms')
+            assert ms < 16, (mode, z)

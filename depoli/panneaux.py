@@ -1,9 +1,9 @@
 """Éléments des aides d'analyse : barre du bas, curseurs, panneau d'informations, raccourcis."""
-import os
+import math
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from depoli import textes
+from depoli import rti, textes
+from depoli.dossier import nom
 
 
 class Nom(QLabel):
@@ -195,6 +196,13 @@ def _points(x):
     return _nombre(x, 0) if abs(x - round(x)) < .05 else _nombre(x)
 
 
+def _coefficients(image):
+    if image.espace == 'rgb':
+        return textes.PAR_CANAL_RTI.format(image.termes)
+    gabarit = textes.PAR_LUMINANCE if image.espace == 'lrgb' else textes.AU_TOTAL
+    return gabarit.format(image.termes)
+
+
 def lignes(image, ecran):
     """Lignes du panneau : (libellé, valeur). Une donnée absente du fichier n'a pas de ligne."""
     L, H = image.largeur, image.hauteur
@@ -204,18 +212,22 @@ def lignes(image, ecran):
     else:
         moniteur = textes.PROFIL_SOURCE.format(ecran.nom, ecran.source) if ecran.source else ecran.nom
     format_ = image.format
+    calcule = isinstance(image, rti.Rti)
+    if calcule:
+        profil = textes.PROFIL_SUPPOSE
     if image.nef:
         format_ = textes.FORMAT_NEF
         if not image.sans_profil:
             profil = textes.PROFIL_APPAREIL.format(image.profil.nom)
     resultat = [
-        (textes.FICHIER, os.path.basename(image.chemin)),
+        (textes.FICHIER, nom(image.chemin)),
         (textes.DIMENSIONS, f'{L} × {H}'),
         (textes.DEFINITION, textes.MPX.format(_nombre(L * H / 1e6))),
         (textes.PROFONDEUR_LIGNE, textes.PAR_CANAL.format(image.bits)),
         (textes.FORMAT_LIGNE, format_),
+        *([(textes.VARIANTE_LIGNE, image.variante), (textes.COEFFICIENTS, _coefficients(image))] if calcule else []),
         (textes.COMPRESSION, image.compression),
-        (textes.POIDS, textes.MO.format(_nombre(image.signature[1] / 1e6))),
+        (textes.POIDS, textes.MO.format(_nombre((image.poids if calcule else image.signature[1]) / 1e6))),
         (textes.PROFIL_FICHIER, profil),
         (textes.PROFIL_ECRAN, moniteur),
     ]
@@ -261,8 +273,11 @@ class Infos(QScrollArea):
 
     def montrer(self, image, ecran):
         attente = ''
-        if image is not None:
+        if isinstance(image, rti.Rti):
+            attente = textes.HISTOGRAMME_RTI
+        elif image is not None:
             attente = textes.HISTOGRAMME_ABSENT if getattr(image, 'indisponible', False) else textes.CALCUL
+        self.ecretees.setEnabled(not isinstance(image, rti.Rti))
         self.histogramme.montrer(None if image is None else image.histogramme, attente)
         nouvelles = [] if image is None else lignes(image, ecran)
         if nouvelles == self.lignes:
@@ -371,6 +386,128 @@ class Rideau(QWidget):
             super().keyPressEvent(e)
         else:
             self.tire.emit(self.vue.coupure + sens * self.PAS)
+
+
+class Disque(QWidget):
+    """La lumière vue de face : centre de face, bord rasant. Verre dépoli quadrillé, éclairé de ce côté."""
+
+    tire = Signal(float, float)    # x vers la droite, y vers le haut ; le disque a un rayon de 1
+    COTE, PAS = 104, .05
+
+    def __init__(self):
+        super().__init__()
+        self.x = self.y = 0.0
+        self.setFixedSize(self.COTE, self.COTE)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.CrossCursor)
+        self.setToolTip(textes.LUMIERE_BULLE)
+        self.setAccessibleName(textes.LUMIERE)
+
+    def placer(self, x, y):
+        self.x, self.y = x, y
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        milieu = self.COTE / 2
+        r = milieu - 7
+        centre = QPointF(milieu, milieu)
+        point = QPointF(milieu + self.x * r, milieu - self.y * r)
+        lueur = QRadialGradient(point, r * 1.5)
+        lueur.setColorAt(0, QColor('#c4c4c4'))
+        lueur.setColorAt(1, QColor('#2e2e2e'))
+        p.setPen(Qt.NoPen)
+        p.setBrush(lueur)
+        p.drawEllipse(centre, r, r)
+        bord = QPainterPath()
+        bord.addEllipse(centre, r, r)
+        p.save()
+        p.setClipPath(bord)
+        p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+        for i in range(-3, 4):
+            d = milieu + i * r / 3.5
+            p.drawLine(QPointF(d, 0), QPointF(d, self.COTE))
+            p.drawLine(QPointF(0, d), QPointF(self.COTE, d))
+        p.restore()
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor('#d0d0d0' if self.hasFocus() else '#6e6e6e'), 2 if self.hasFocus() else 1))
+        p.drawEllipse(centre, r, r)
+        p.setPen(QPen(QColor('#1a1a1a'), 2))
+        p.setBrush(QColor('#ffffff'))
+        p.drawEllipse(point, 5.5, 5.5)
+
+    def _viser(self, pos):
+        r = self.COTE / 2 - 7
+        x, y = (pos.x() - self.COTE / 2) / r, (self.COTE / 2 - pos.y()) / r
+        n = math.hypot(x, y)
+        self.tire.emit(x / n, y / n) if n > 1 else self.tire.emit(x, y)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._viser(e.position())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._viser(e.position())
+
+    def mouseDoubleClickEvent(self, e):
+        self.tire.emit(0.0, 0.0)
+
+    def keyPressEvent(self, e):
+        pas = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}.get(e.key())
+        if pas is None:
+            super().keyPressEvent(e)
+        else:
+            self.tire.emit(self.x + pas[0] * self.PAS, self.y + pas[1] * self.PAS)
+
+
+class Lampe(QWidget):
+    """Sur l'image, pour un RTI : disque de lumière et choix du rendu."""
+
+    def __init__(self, vue):
+        super().__init__(vue)
+        self.setObjectName('puce')
+        self.disque = Disque()
+        self.disque.tire.connect(vue.eclairer)
+        self.boutons = {}
+        boite = QVBoxLayout(self)
+        boite.setContentsMargins(6, 6, 6, 6)
+        boite.setSpacing(2)
+        boite.addWidget(self.disque, 0, Qt.AlignHCenter)
+        for cle in rti.RENDUS:
+            b = self._bouton(textes.RENDUS[cle], lambda c=cle: vue.choisir_rendu(c))
+            self.boutons[cle] = b
+            boite.addWidget(b)
+        self.force = Curseur(0, 100, 5)
+        self.force.setAccessibleName(textes.FORCE)
+        self.force.setToolTip(textes.FORCE)
+        self.force.valueChanged.connect(lambda v: vue.doser(v / 100))
+        boite.addWidget(self.force, 0, Qt.AlignHCenter)
+        self.liee = self._bouton(textes.LIEE, lambda: vue.lier(not vue.liee))
+        boite.addWidget(self.liee)
+        self.hide()
+
+    def _bouton(self, texte, action):
+        b = QPushButton(texte)
+        b.setCheckable(True)
+        b.setAccessibleName(texte)
+        b.setFocusPolicy(Qt.TabFocus)
+        b.clicked.connect(lambda _=False: action())
+        return b
+
+    def montrer(self, vue):
+        k = vue.cote_lumiere
+        self.disque.placer(*vue.direction(k))
+        for cle, b in self.boutons.items():
+            b.setChecked(vue.rendus[k] == cle)
+        self.force.blockSignals(True)
+        self.force.setValue(round(vue.force[k] * 100))
+        self.force.blockSignals(False)
+        self.force.setVisible(vue.rendus[k] == rti.REFLETS)
+        self.liee.setVisible(bool(vue.mode))
+        self.liee.setChecked(vue.liee)
+        self.adjustSize()
 
 
 class Aide(QWidget):
