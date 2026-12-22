@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from depoli import couleur, lecture, noyau
+from depoli import couleur, noyau
 
 OMBRES, LUMIERES = 0xff4080ff, 0xffff4033    # couleurs des zones écrêtées
 
@@ -80,12 +80,6 @@ class Ecran:
         rvb = np.ascontiguousarray(tampon.view(np.uint8).reshape(h, w, 4)[:, :, 2::-1])
         sortie = np.array(ImageCms.applyTransform(Image.fromarray(rvb, 'RGB'), self._lcms), np.uint32)
         tampon[:] = 0xff000000 | sortie[:, :, 0] << 16 | sortie[:, :, 1] << 8 | sortie[:, :, 2]
-
-
-def niveau(image, a):
-    """Niveau de pyramide lu pour une image entière, et son échelle."""
-    n = min(lecture.niveau_utile(a), len(image.niveaux) - 1)
-    return n, 1 << n
 
 
 def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=None, fils=noyau.FILS):

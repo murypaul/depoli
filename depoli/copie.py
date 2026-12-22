@@ -15,11 +15,12 @@ import imagecodecs
 import numpy as np
 import tifffile
 
-from depoli import balises, couleur, lecture, noyau, rendu, segments, systeme, textes, zones
-from depoli.dossier import INFO
-from depoli.segments import Annule, verifier
+from depoli import couleur, noyau, rendu, systeme, textes
+from depoli.lecture import balises, memoire, segments, zones
+from depoli.lecture.dossier import INFO
+from depoli.lecture.erreurs import Annule, Illisible, verifier
+from depoli.orientation import DROIT, couchee, orienter, poser
 
-DROIT = (1, 0, 0, 1)
 BANDE = 1 << 20          # octets visés par bande du fichier écrit
 NIVEAU = 6               # deflate
 SUFFIXES = ('.tif', '.tiff')
@@ -100,22 +101,14 @@ def _intact(image):
         raise Echec(textes.ORIGINAL_CHANGE)
 
 
-def tourner(a, pose):
-    """Pose d'affichage (écran = [[p, q], [r, s]] x image) appliquée à (h, w, c), sans rééchantillonnage."""
-    p, q, r, s = pose
-    if p:
-        return a[::s, ::p]
-    return a.swapaxes(0, 1)[::r, ::q]
-
-
 def _pixels(image, annule):
     """Valeurs du fichier, orientées, pleine définition."""
     if not isinstance(image, zones.ImageZones):
         return image.valeurs
     plan = image.plans[0]
     besoin = plan.largeur * plan.hauteur * plan.canaux * plan.dtype.itemsize
-    lecture.exiger(besoin * (2 if image.orientation != 1 else 1))
-    return lecture.orienter(plan.lire(image.fd, 0, 0, plan.largeur, plan.hauteur, annule), image.orientation)
+    memoire.exiger(besoin * (2 if image.orientation != 1 else 1))
+    return orienter(plan.lire(image.fd, 0, 0, plan.largeur, plan.hauteur, annule), image.orientation)
 
 
 def tonalite(image, reglages, inverse=False, assoc=False):
@@ -164,7 +157,7 @@ def _champs(image, source, pose, reglages):
     bruts = [source.principal.get(b) for b in (282, 283)]
     if all(e and e[0] == 5 and e[1] == 1 for e in bruts):
         fractions = [struct.unpack('<II', e[2]) for e in bruts]
-        if (image.orientation in (5, 6, 7, 8)) != transpose:    # JPEG et PNG compris
+        if couchee(image.orientation) != transpose:    # JPEG et PNG compris
             fractions.reverse()
         champs['resolution'] = tuple(fractions)
         champs['resolutionunit'] = source.nombre(296, 2)
@@ -358,7 +351,7 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
         if reglages is not None:
             assoc = champs.get('extrasamples') == [1]
             transformer = tonalite(image, reglages, inverse, assoc)
-        a = tourner(_pixels(image, annule), pose)
+        a = poser(_pixels(image, annule), pose)
         _intact(image)    # métadonnées et pixels viennent du même fichier
 
         dossier, nom = os.path.split(destination)
@@ -376,7 +369,7 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None):
         return destination
     except (Echec, Annule):
         raise
-    except lecture.Illisible as e:
+    except Illisible as e:
         raise Echec(str(e)) from e
     except OSError as e:
         raise Echec(cause(e)) from e

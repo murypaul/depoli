@@ -56,7 +56,7 @@ def rendu(codes, source, ecran, maxi):
     return np.rint(vers_ecran(lineaire(codes.astype(np.float64), source, maxi), source, ecran))
 
 
-# Lot 2 : la chaîne complète, dans l'ordre du CCTP. Luminance : primaires et blanc D65.
+# La chaîne complète des tons, dans l'ordre d'application. Luminance : primaires et blanc D65.
 LUMINANCE = {'srgb': (.2126, .7152, .0722), 'adobe': (.2974, .6273, .0753), 'rec2020': (.2627, .6780, .0593)}
 
 
@@ -87,7 +87,7 @@ def chaine(codes, source, ecran, maxi, zoom=1, exposition=0.0, contraste=0, nega
     return np.rint(np.clip(.5 + k * (code - .5), 0, 1) * 255)
 
 
-# Lot 5 : les tons d'une copie, dans l'espace du fichier ; contraste sur les codes sRGB.
+# Les tons d'une copie, dans l'espace du fichier ; contraste sur les codes sRGB.
 def _signe(f, x):
     return np.sign(x) * f(np.abs(x))
 

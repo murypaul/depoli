@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "depoli"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Visionneuse d'images lourdes et exactes"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
@@ -17,10 +17,14 @@ test = ["pytest", "pytest-qt", "ruff"]
 depoli = "depoli.__main__:main"
 
 [tool.setuptools]
-packages = ["depoli"]
+packages = ["depoli", "depoli.interface", "depoli.lecture", "depoli.noyau"]
 
 [tool.setuptools.package-data]
-depoli = ["noyau.c", "_noyau.so"]
+depoli = ["icones/*.svg"]
+"depoli.noyau" = ["*.c", "*.h", "_noyau.so"]
+
+[tool.setuptools.dynamic]
+version = {attr = "depoli.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -30,7 +34,7 @@ addopts = "-q -p no:cacheprovider"
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["icones", "interne"]
+extend-exclude = ["interne"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

@@ -41,7 +41,7 @@ mkdir -p "$app" && touch "$app/$marque"
 
 neuf=$(mktemp -d "$app/neuf.XXXX")
 trap 'rm -rf "$neuf"' EXIT
-git -C "$ici" archive HEAD depoli icones LICENSE | tar -x -C "$neuf"
+git -C "$ici" archive HEAD depoli LICENSE | tar -x -C "$neuf"
 (cd "$neuf" && "$app/venv/bin/python" -m depoli.compiler >/dev/null)
 git -C "$ici" log -1 --format='%h %cs' > "$neuf/VERSION"
 rm -rf "$app/code" && mv "$neuf" "$app/code"
@@ -55,14 +55,14 @@ FIN
 chmod 755 "$commande"
 for t in 16 24 32 48 256; do
     mkdir -p "$icones/${t}x$t/apps"
-    cp "$app/code/icones/depoli-$t.svg" "$icones/${t}x$t/apps/depoli.svg"
+    cp "$app/code/depoli/icones/depoli-$t.svg" "$icones/${t}x$t/apps/depoli.svg"
 done
 cat > "$lanceur" <<FIN
 [Desktop Entry]
 Type=Application
 Name=Dépoli
 GenericName=Visionneuse d'images
-Exec="$commande" %f
+Exec=$commande %f
 Icon=depoli
 Terminal=false
 Categories=Graphics;Viewer;

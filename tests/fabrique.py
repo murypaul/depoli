@@ -148,3 +148,27 @@ def _srgb_vers_lineaire(x):
 
 def _lineaire_vers_srgb(y):
     return reference.ESPACES['srgb']['courbe'][1](y)
+
+
+def lisse(h, w, nc=3, dtype=np.uint16):
+    """Dégradés et bruit : toute erreur de position ou de niveau se voit."""
+    y, x = np.mgrid[0:h, 0:w]
+    m = np.iinfo(dtype).max
+    bruit = np.random.default_rng(1).integers(0, m // 8, (h, w), dtype)
+    plans = [(x * m // w * 7 // 8), (y * m // h * 7 // 8), ((x + y) % 97 * m // 110), (x * 3 + y) % (m + 1)]
+    return np.dstack([p.astype(dtype) + (bruit if i < 3 else 0) for i, p in enumerate(plans[:nc])]).astype(dtype)
+
+
+def pyramide(chemin, a, reduits=2, tuile=128, orientation=None, faux=True, espace='adobe'):
+    """TIFF tuilé avec ses niveaux en SubIFD. faux : niveaux enregistrés différents de la réduction exacte."""
+    options = dict(tile=(tuile, tuile), compression='deflate', predictor=True, photometric='rgb')
+    if a.shape[2] == 4:
+        options['extrasamples'] = ['unassalpha']
+    with tifffile.TiffWriter(chemin) as t:
+        t.write(a, subifds=reduits, iccprofile=profil(espace),
+                extratags=[(274, 'H', 1, orientation, True)] if orientation else [], **options)
+        petit = a
+        for _ in range(reduits):
+            petit = petit[::2, ::2]
+            t.write(petit // 2 if faux else petit, subfiletype=1, **options)
+    return chemin

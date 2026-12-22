@@ -1,4 +1,4 @@
-"""E1.9 et E3.3 : le 1:1 à un facteur d'échelle donné (QT_SCALE_FACTOR). Usage : python echelle.py a.tif b.tif
+"""Le 1:1 à un facteur d'échelle donné (QT_SCALE_FACTOR). Usage : python echelle.py a.tif b.tif
 
 La preuve ne s'appuie pas sur la géométrie du code : chaque pixel de l'image code sa position, et la
 capture de la fenêtre doit avancer d'exactement un pixel du fichier par pixel physique."""
@@ -6,24 +6,25 @@ import math
 import sys
 
 import numpy as np
-from outils import coords, pixels
 from PySide6.QtCore import QEventLoop, QPoint, QPointF, QRectF
 from PySide6.QtWidgets import QApplication
 
 from depoli import textes
-from depoli.fenetre import Fenetre
-from depoli.vue import COTE, DROITE, MIROIR_H, RIDEAU
+from depoli.interface.fenetre import Fenetre
+from depoli.interface.vue import COTE, RIDEAU
+from depoli.orientation import DROITE, MIROIR_H
+from outils import coords, pixels
 
 
 def attendre(w):
-    while w.chargeur.occupe() or w.vue.image is None:
+    while w.navigation.chargeur.occupe() or w.vue.image is None:
         assert w.vue.message in ('', textes.LECTURE), w.vue.message
         QApplication.processEvents(QEventLoop.AllEvents, 20)
 
 
 def verifier(w, d):
     v = w.vue
-    w.puce.hide()    # la pastille couvrirait des pixels
+    w.flottants.puce.hide()    # la pastille couvrirait des pixels
     w.grab()    # fixe la grille physique
     capture = pixels(w.grab())
     coin = QRectF(QPointF(v.mapTo(w, QPoint(0, 0))) * d, v.size() * d)
@@ -54,7 +55,7 @@ def verifier(w, d):
 def verifier_cote(w, d, k):
     """Dans la bande du côté k, la capture avance d'exactement un pixel du fichier par pixel physique."""
     v = w.vue
-    for x in (*w.etiquettes, w.rideau, w.puce, w.pas):
+    for x in (*w.flottants.etiquettes, w.flottants.rideau, w.flottants.puce, w.flottants.pas):
         x.hide()
     w.grab()
     capture = pixels(w.grab())
@@ -88,7 +89,7 @@ def verifier_cote(w, d, k):
 def comparaison(w, app, d, second):
     v = w.vue
     w.comparer(second)
-    while w.chargeur.occupe() or v.images[1] is None:
+    while w.navigation.chargeur.occupe() or v.images[1] is None:
         app.processEvents(QEventLoop.AllEvents, 20)
     largeurs = set()
     for mode in (COTE, RIDEAU):
@@ -155,7 +156,7 @@ def main(chemin, second):
             v.deplacer(dx, dy)
             verifier(w, d)
             n += 1
-    # E2.1 : le 1:1 reste au pixel physique dans les huit orientations
+    # le 1:1 reste au pixel physique dans les huit orientations
     for t in (DROITE, DROITE, DROITE, MIROIR_H, DROITE, DROITE, DROITE, DROITE):
         v.tourner(t)
         v.tout()

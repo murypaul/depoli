@@ -13,7 +13,7 @@ def creer(arguments):
     app.setApplicationDisplayName(textes.APPLICATION)
     app.setDesktopFileName('depoli')
     noyau.bibliotheque()
-    from depoli.fenetre import Fenetre
+    from depoli.interface.fenetre import Fenetre
 
     fenetre = Fenetre()
     if arguments:

@@ -267,3 +267,38 @@ def bosse_en(chemin_dossier, genre):
                 materials=[dict(scale=[1, 1, 1, *etendue], bias=[0, 0, 0, *(-mini / etendue)])])
     (dossier / 'info.json').write_text(json.dumps(info))
     return dossier / 'info.json'
+
+
+H, W = 40, 56    # taille des RTI fabriqués
+RBF = dict(sigma=.3, lights=[v for x, y in DIRECTIONS[:9] for v in (x, y, math.sqrt(1 - x * x - y * y))],
+           yccplanes=[3, 3, 3])
+
+
+def fabriquer(tmp_path, variante):
+    """(chemin à ouvrir, référence(lumière) en codes (h, w, 3))."""
+    if variante in ('ptm-lrgb', 'ptm-lrgb-1.1', 'ptm-rgb'):
+        chemin = tmp_path / f'{variante}.ptm'
+        if variante == 'ptm-rgb':
+            c = aleatoire(18, H, W).reshape(3, 6, H, W)
+            ecrire_ptm(chemin, c)
+            return chemin, lambda lum: reference_ptm(c, None, lum)
+        c = aleatoire(6, H, W)
+        rvb = np.moveaxis(aleatoire(3, H, W, 2), 0, -1)
+        ecrire_ptm(chemin, c, rvb, version='1.1' if variante.endswith('1.1') else '1.2')
+        return chemin, lambda lum: reference_ptm(c, rvb, lum)
+    if variante == 'ptm-jpeg':
+        chemin = tmp_path / 'comprime.ptm'
+        c, rvb = ecrire_ptm_jpeg(chemin, aleatoire(6, H, W), np.moveaxis(aleatoire(3, H, W, 2), 0, -1))
+        return chemin, lambda lum: reference_ptm(c, rvb, lum)
+    if variante.startswith('hsh-ordre'):
+        n = int(variante[-1]) ** 2
+        c = aleatoire(3 * n, H, W).reshape(3, n, H, W)
+        chemin = tmp_path / f'{variante}.{"hsh" if n == 4 else "rti"}'
+        ecrire_hsh(chemin, c)
+        return chemin, lambda lum: reference_hsh(c, lum)
+    modele, espace = variante.split('-')[1:]
+    n = {'ptm-rgb': 18, 'ptm-lrgb': 9, 'hsh-rgb': 27, 'hsh-lrgb': 12, 'rbf-mycc': 9}[f'{modele}-{espace}']
+    lus, info = relight(tmp_path / variante, aleatoire(n, H, W), modele, espace,
+                          majuscules=modele == 'hsh', **(RBF if modele == 'rbf' else {}))
+    return tmp_path / variante / ('INFO.json' if modele == 'hsh' else 'info.json'), \
+        lambda lum: reference_relight(lus, info, lum)

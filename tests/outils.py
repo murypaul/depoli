@@ -1,5 +1,9 @@
 """Événements et captures pour les tests de la fenêtre."""
+import os
+
+import imagecodecs
 import numpy as np
+import tifffile
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
@@ -47,3 +51,39 @@ def glisser(vue, depart, arrivee):
     souris(vue, QEvent.MouseButtonPress, depart)
     souris(vue, QEvent.MouseMove, arrivee)
     souris(vue, QEvent.MouseButtonRelease, arrivee)
+
+
+def zone_image(w):
+    """La vue sans ses éléments flottants, et le rectangle de l'image dans cette capture."""
+    (ox, oy), z, (L, H) = w.vue.origine(), w.vue.zoom(), w.vue.dims()
+    w.flottants.puce.hide()
+    return pixels(w.vue.grab()), (ox, oy, round(L * z), round(H * z))
+
+
+def couleur_centrale(w):
+    """Couleur au milieu de la vue."""
+    a = pixels(w.vue.grab())
+    return a[a.shape[0] // 2, a.shape[1] // 2]
+
+
+def fichiers_de(dossier):
+    return sorted(os.listdir(dossier))
+
+
+def lire_tiff(chemin):
+    with tifffile.TiffFile(chemin) as t:
+        p = t.pages.first
+        return p.asarray(), p.tags
+
+
+def ralentir(monkeypatch, action, a_partir=3):
+    """Appelle `action` à la bande compressée numéro `a_partir`."""
+    vrai, compte = imagecodecs.zlib_encode, []
+
+    def encode(*a, **k):
+        compte.append(1)
+        if len(compte) >= a_partir:
+            action()
+        return vrai(*a, **k)
+
+    monkeypatch.setattr(imagecodecs, 'zlib_encode', encode)

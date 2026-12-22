@@ -1,0 +1,130 @@
+"""Éléments posés sur l'image, et leur placement."""
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
+
+from depoli import textes
+from depoli.interface.comparaison import Etiquette, Rideau
+from depoli.interface.enregistrement import Avis
+from depoli.interface.lumiere import Lampe
+from depoli.interface.vue import RIDEAU
+from depoli.interface.widgets import bouton, discret, flottant
+from depoli.lecture.dossier import nom
+
+
+class Flottants(QObject):
+    """Pastille « Affichage modifié », nombres de la grille, lumière d'un RTI, étiquettes et ligne de la
+    comparaison, flèches précédente et suivante, avis d'enregistrement.
+
+    L'ordre de création fixe l'empilement et l'ordre de tabulation."""
+
+    def __init__(self, fenetre, vue):
+        super().__init__(fenetre)
+        self.fenetre, self.vue = fenetre, vue
+        self.etiquettes = [Etiquette(vue, lambda k=k: vue.activer(k), lambda k=k: fenetre.changer(k))
+                           for k in (0, 1)]
+        self.rideau = Rideau(vue)
+        self.rideau.tire.connect(vue.tirer)
+        self.b_prec = bouton('', lambda: fenetre.navigation.aller(-1), nom='bord', dessin='precedente',
+                             accessible=textes.PRECEDENTE)
+        self.b_suiv = bouton('', lambda: fenetre.navigation.aller(1), nom='bord', dessin='suivante',
+                             accessible=textes.SUIVANTE)
+        for b in (self.b_prec, self.b_suiv):
+            b.setParent(vue)
+            b.setCursor(Qt.ArrowCursor)
+            b.resize(46, 78)
+            b.hide()
+        self._creer_pastille()
+        self.avis = Avis(vue, lambda: fenetre.copies.ecriture.annuler())
+        self._creer_grille()
+        self.lampe = Lampe(vue)
+        for w in (self.puce, self.pas, self.lampe):
+            flottant(w)
+            w.hide()
+        for w in (vue, self.puce, self.pas, self.avis, self.lampe):
+            w.installEventFilter(self)
+
+    def _creer_pastille(self):
+        self.puce = QWidget(self.vue)
+        self.puce.setObjectName('puce')
+        modifie = QLabel(textes.MODIFIE)
+        modifie.setObjectName('modifie')
+        self.b_retablir = bouton(textes.RETABLIR, self.vue.retablir, infobulle=textes.RETABLIR_BULLE)
+        self.b_copie = bouton(textes.COPIE_MENU, lambda: self.fenetre.copies.ouvrir())
+        boite = QHBoxLayout(self.puce)
+        boite.setContentsMargins(12, 3, 4, 3)
+        for w in (modifie, self.b_retablir, self.b_copie):
+            boite.addWidget(w)
+
+    def _creer_grille(self):
+        """Nombres de colonnes et de rangées, avec leurs boutons."""
+        self.pas = QWidget(self.vue)
+        self.pas.setObjectName('pas')
+        boite = QHBoxLayout(self.pas)
+        boite.setContentsMargins(10, 3, 8, 3)
+        boite.setSpacing(2)
+        self.v_grille, self.b_pas = [], []
+        for libelle, attribut in ((textes.COLONNES, 'colonnes'), (textes.RANGEES, 'rangees')):
+            valeur = QLabel()
+            valeur.setMinimumWidth(20)
+            valeur.setAlignment(Qt.AlignCenter)
+            self.v_grille.append(valeur)
+            moins, plus = (bouton(signe, lambda a=attribut, d=d: self.fenetre.compter(a, d), nom='pas_a_pas',
+                                  accessible=gabarit.format(libelle))
+                           for signe, d, gabarit in (('-', -1, textes.UNE_DE_MOINS), ('+', 1, textes.UNE_DE_PLUS)))
+            self.b_pas += [moins, plus]
+            for w in (discret(libelle), moins, valeur, plus):
+                boite.addWidget(w)
+            boite.addSpacing(8)
+
+    def montrer(self, plein):
+        """Visibilité et contenu d'après l'état de la vue ; plein : en plein écran, rien que l'image."""
+        v = self.vue
+        for etiquette, n in zip(self.v_grille, (v.colonnes, v.rangees), strict=True):
+            etiquette.setText(str(n))
+        self.puce.setVisible(v.ref is not None and v.modifie and not plein)
+        self.b_copie.setEnabled(self.fenetre.copies.possible())
+        eclaire = v.cote_lumiere is not None
+        if eclaire:
+            self.lampe.montrer(v)
+        self.lampe.setVisible(eclaire and not plein)
+        self.pas.setVisible(v.ref is not None and v.grille and not plein)
+
+    def placer(self):
+        v = self.vue
+        self.puce.adjustSize()
+        self.puce.move(12, 12)
+        self.avis.adjustSize()
+        self.avis.move(12, self.puce.y() + self.puce.height() + 8 if self.puce.isVisibleTo(v) else 12)
+        self.pas.adjustSize()
+        self.lampe.adjustSize()
+        self.lampe.move(v.width() - self.lampe.width() - 12, 12)
+        self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
+        for k, e in enumerate(self.etiquettes):
+            chemin = self.fenetre.navigation.chemins[k]
+            e.setVisible(bool(v.mode) and chemin is not None)
+            if not v.mode or chemin is None:
+                continue
+            e.dire(nom(chemin), k == v.actif, int(v.width() * .46))
+            x = 12 if k == 0 else v.width() - e.width() - 12
+            e.move(x, v.height() - e.height() - 12)
+            if self.pas.geometry().intersects(e.geometry()):
+                self.pas.move(self.pas.x(), e.y() - self.pas.height() - 8)
+        self.rideau.setVisible(v.mode == RIDEAU)
+        if v.mode == RIDEAU:
+            self.rideau.placer(v.rect_cote(1).left())
+            self.rideau.raise_()
+
+    def eventFilter(self, objet, e):
+        if objet is not self.vue:
+            if e.type() == QEvent.LayoutRequest:
+                self.placer()
+        elif e.type() in (QEvent.Enter, QEvent.Leave):
+            visible = e.type() == QEvent.Enter and len(self.fenetre.navigation.images) > 1
+            self.b_prec.setVisible(visible)
+            self.b_suiv.setVisible(visible)
+        elif e.type() == QEvent.Resize:
+            self.placer()
+            y = (self.vue.height() - self.b_prec.height()) // 2
+            self.b_prec.move(10, y)
+            self.b_suiv.move(self.vue.width() - self.b_suiv.width() - 10, y)
+        return False

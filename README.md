@@ -1,6 +1,6 @@
 # Dépoli
 
-Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF, RTI (PTM, HSH, Relight). Comparaison de deux images, côte à côte ou en rideau. Les fichiers ouverts ne sont jamais modifiés ; la seule écriture est « Enregistrer une copie », toujours dans un nouveau fichier. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG, aperçu JPEG des NEF, RTI (PTM, HSH, Relight). Comparaison de deux images, côte à côte ou en rideau. Les fichiers ouverts ne sont jamais modifiés ; la seule écriture est « Enregistrer une copie », toujours dans un nouveau fichier. Architecture : `docs/architecture.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
 
 ## Installer
 
@@ -26,7 +26,7 @@ python3 -m venv .venv
 .venv/bin/python -m depoli.compiler
 ```
 
-À refaire après toute modification de `depoli/noyau.c`. Sans lui, Dépoli ne démarre pas.
+À refaire après toute modification des sources C de `depoli/noyau/`. Sans lui, Dépoli ne démarre pas.
 
 ## Lancer
 
@@ -92,7 +92,7 @@ Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), e
 
 ```
 .venv/bin/pytest            # toute la suite, sans fenêtre
-.venv/bin/pytest -s -k n0   # durées affichées
+.venv/bin/pytest -s tests/test_durees.py   # durées affichées
 .venv/bin/ruff check .
-.venv/bin/python tests/mesures_reelles.py nef nas24   # fichiers réels, hors de la suite (voir le script)
+.venv/bin/python interne/mesures_reelles.py nef nas24   # fichiers réels, hors de la suite (voir le script)
 ```

@@ -1,0 +1,31 @@
+"""Contrôle de mémoire : rien n'est alloué sans que la place soit vérifiée."""
+import os
+
+from depoli import systeme, textes
+from depoli.lecture.erreurs import Illisible
+
+RESERVE = 512 << 20       # mémoire laissée au reste du système
+BUDGET_MAXI = 8 << 30
+
+
+def budget_defaut():
+    """Octets d'images gardées en mémoire : le quart de la mémoire, BUDGET_MAXI au plus."""
+    total = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') if hasattr(os, 'sysconf') else 16 << 30
+    return min(total // 4, BUDGET_MAXI)
+
+
+def besoin(largeur, hauteur, canaux, octets_valeur):
+    """Octets d'une image entière : valeurs et niveaux réduits (16 bits, un tiers de plus de pixels)."""
+    return largeur * hauteur * canaux * (3 * octets_valeur + 2) // 3
+
+
+def exiger(octets, annule=None):
+    """Lève Illisible, avant toute allocation, si `octets` ne tiennent pas dans la mémoire libre."""
+    disponible = systeme.memoire_disponible() - RESERVE
+    if octets > disponible and getattr(annule, 'liberer', None):
+        annule.liberer()    # les images préchargées passent après l'image demandée
+        disponible = systeme.memoire_disponible() - RESERVE
+    if octets > disponible:
+        def go(n):
+            return textes.decimal(max(n, 0) / 1e9)
+        raise Illisible(textes.TROP_GRAND.format(go(octets), go(disponible)))

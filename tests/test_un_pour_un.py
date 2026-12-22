@@ -8,7 +8,7 @@ import fabrique
 ICI = Path(__file__).parent
 
 
-def test_e1_09_e3_03_un_pour_un_aux_quatre_echelles(ecrire):
+def test_un_pour_un_aux_quatre_echelles(ecrire):
     chemin = ecrire('c.tif', fabrique.coordonnees(1700, 2100))
     second = ecrire('d.tif', fabrique.coordonnees(1201, 1601))    # autre taille, largeur impaire
     essais = {}

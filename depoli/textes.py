@@ -1,4 +1,6 @@
-"""Tous les textes à l'écran (règle 15)."""
+"""Tous les textes à l'écran, et l'écriture des nombres.
+
+Règles : courts, ils nomment l'action et la touche ; une infobulle ne redit pas un libellé."""
 APPLICATION = 'Dépoli'
 QUITTER = 'Quitter'
 
@@ -222,3 +224,8 @@ AU_TOTAL = '{} plans'
 HISTOGRAMME_RTI = 'Indisponible pour un RTI'
 ECRETEES_RTI = 'Zones écrêtées indisponibles pour un RTI'
 COPIE_RTI = 'RTI : valeurs calculées, rendu {}'
+
+
+def decimal(x, forme='.1f'):
+    """Nombre à virgule."""
+    return f'{x:{forme}}'.replace('.', ',')

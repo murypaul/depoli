@@ -1,3 +1,4 @@
+
 import hashlib
 import os
 import sys
@@ -12,12 +13,15 @@ import atexit  # noqa: E402
 import shutil  # noqa: E402
 
 import fabrique  # noqa: E402
+import fabrique_rti  # noqa: E402
 import pytest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from depoli import compiler, noyau  # noqa: E402
+from depoli import compiler, noyau, textes
 
 atexit.register(shutil.rmtree, os.environ['XDG_CONFIG_HOME'], True)
-if not noyau.BIBLIOTHEQUE.exists() or noyau.BIBLIOTHEQUE.stat().st_mtime < noyau.SOURCE.stat().st_mtime:
+recente = max(f.stat().st_mtime for f in [*noyau.SOURCES, *noyau.EN_TETES])
+if not noyau.BIBLIOTHEQUE.exists() or noyau.BIBLIOTHEQUE.stat().st_mtime < recente:
     compiler.compiler()
 
 
@@ -27,7 +31,7 @@ def empreinte(chemin):
 
 @pytest.fixture
 def ecrire(tmp_path):
-    """Fabrique une image ; à la fin du test, vérifie qu'elle n'a pas été modifiée (N6)."""
+    """Fabrique une image ; à la fin du test, vérifie qu'elle n'a pas été modifiée."""
     faits = {}
 
     def f(nom, a, **options):
@@ -47,7 +51,7 @@ def fenetre(qtbot):
     """Fabrique une fenêtre montrée, sans profil d'écran sauf demande."""
     from PySide6.QtCore import QSettings
 
-    from depoli.fenetre import Fenetre
+    from depoli.interface.fenetre import Fenetre
 
     QSettings('depoli', 'depoli').clear()
     faites = []
@@ -71,12 +75,38 @@ def fenetre(qtbot):
 
 def attendre(qtbot, w):
     """Attend que l'image courante (ou son erreur) soit affichée et le dossier parcouru."""
-    from depoli import textes
 
     def pret():
         v = w.vue
-        assert not w.chargeur.occupe()
+        assert not w.navigation.chargeur.occupe()
         assert v.message != textes.LECTURE
-        assert v.image is None or v.image.chemin == w.courant
+        assert v.image is None or v.image.chemin == w.navigation.courant
 
     qtbot.waitUntil(pret, timeout=5000)
+
+
+RACINE = Path(__file__).parent.parent
+GRAND = 1 << 30    # budget de mémoire qui ne refuse rien
+
+
+def pret(qtbot, w):
+    """Attend la fin des lectures et calculs, et l'écran à jour."""
+    attendre(qtbot, w)
+
+    def fini():
+        w.vue.composer()
+        assert not w.navigation.lecteur.occupe() and not w.navigation.analyse.occupe()
+        assert not any(getattr(i, 'etat', (False,))[0] for i in w.vue.images)
+
+    qtbot.waitUntil(fini, timeout=5000)
+    QApplication.processEvents()
+
+
+@pytest.fixture
+def grande(ecrire):
+    return ecrire('g.tif', fabrique.coordonnees(1500, 2000))
+
+
+@pytest.fixture
+def ptm(tmp_path):
+    return fabrique_rti.fabriquer(tmp_path, 'ptm-lrgb')

@@ -1,0 +1,114 @@
+"""Éléments communs : boutons, libellé abrégé, curseur, rangée."""
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QWidget
+
+from depoli.interface.pictogrammes import icone
+
+
+def bouton(texte, action=None, *, infobulle='', nom='', dessin=None, coche=False, accessible=None, focus=Qt.TabFocus):
+    """accessible : nom pour les lecteurs d'écran, à défaut le texte puis l'infobulle. focus None : celui de Qt."""
+    b = QPushButton(texte)
+    if nom:
+        b.setObjectName(nom)
+    if dessin:
+        b.setIcon(icone(dessin))
+        b.setIconSize(QSize(19, 19))
+    if infobulle:
+        b.setToolTip(infobulle)
+    b.setAccessibleName(accessible or texte or infobulle)
+    b.setCheckable(coche)
+    if focus is not None:
+        b.setFocusPolicy(focus)
+    if action is not None:
+        b.clicked.connect(lambda _=False: action())
+    return b
+
+
+def titre(texte):
+    libelle = QLabel(texte)
+    libelle.setStyleSheet('font-size: 16px; font-weight: 600;')
+    return libelle
+
+
+def discret(texte=''):
+    """Libellé en gris plus léger."""
+    libelle = QLabel(texte)
+    libelle.setObjectName('discret')
+    return libelle
+
+
+def flottant(widget):
+    """Élément posé sur l'image : fond dessiné, et un clic ou la molette n'atteignent pas l'image."""
+    widget.setAttribute(Qt.WA_StyledBackground)
+    widget.setAttribute(Qt.WA_NoMousePropagation)
+    widget.setCursor(Qt.ArrowCursor)
+
+
+def groupe(*widgets, ecart=4):
+    w = QWidget()
+    boite = QHBoxLayout(w)
+    boite.setContentsMargins(0, 0, 0, 0)
+    boite.setSpacing(ecart)
+    for x in widgets:
+        boite.addWidget(x)
+    return w
+
+
+class Nom(QLabel):
+    """Libellé abrégé quand la place manque."""
+
+    def __init__(self):
+        super().__init__()
+        self.complet = ''
+        self.setMinimumWidth(1)
+
+    def dire(self, texte):
+        self.complet = texte
+        self.updateGeometry()
+        self._abreger()
+
+    def sizeHint(self):
+        taille = super().sizeHint()
+        taille.setWidth(self.fontMetrics().horizontalAdvance(self.complet) + 8)
+        return taille
+
+    def resizeEvent(self, e):
+        self._abreger()
+
+    def _abreger(self):
+        self.setText(self.fontMetrics().elidedText(self.complet, Qt.ElideMiddle, max(self.width() - 2, 0)))
+
+
+class Curseur(QSlider):
+    """Curseur par crans ; le clic place, le double-clic remet à zéro."""
+
+    def __init__(self, mini, maxi, cran):
+        super().__init__(Qt.Horizontal)
+        self.cran = cran
+        self.setRange(mini, maxi)
+        self.setSingleStep(cran)
+        self.setPageStep(cran * 5)
+        self.setFixedWidth(100)
+        self.setFocusPolicy(Qt.TabFocus)
+        self._tenu = False
+
+    def _placer(self, x):
+        marge = 7    # demi-poignée
+        v = QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), int(x) - marge, self.width() - 2 * marge)
+        self.setValue(round(v / self.cran) * self.cran)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._tenu = True
+            self._placer(e.position().x())
+
+    def mouseMoveEvent(self, e):
+        if self._tenu:
+            self._placer(e.position().x())
+
+    def mouseReleaseEvent(self, e):
+        self._tenu = False
+
+    def mouseDoubleClickEvent(self, e):
+        self._tenu = False
+        self.setValue(0)
