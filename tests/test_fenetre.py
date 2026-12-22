@@ -299,12 +299,13 @@ def test_e1_20_menu(fenetre, grande):
     w = fenetre(grande)
     m = w.menu_image(QPoint(10, 10))
     assert [(a.text(), a.data()) for a in m.actions() if not a.isSeparator()] == [
-        ('1:1', '1'), ('Image entière', 'Ctrl+0'), ('Copier le chemin', ''), ('Ouvrir le dossier', '')]
-    m.actions()[3].trigger()
+        ('1:1', '1'), ('Image entière', 'Ctrl+0'), ('Comparer avec…', 'C'), ('Copier le chemin', ''),
+        ('Ouvrir le dossier', '')]
+    m.actions()[5].trigger()
     assert QApplication.clipboard().text() == str(grande)
     ouverts = []
     w.ouvrir_dossier = ouverts.append
-    w.menu_image(QPoint()).actions()[4].trigger()
+    w.menu_image(QPoint()).actions()[6].trigger()
     assert ouverts == [str(grande)]
 
 
@@ -376,7 +377,7 @@ def test_e1_24_aucun_bouton_inactif_ni_annonce(fenetre, grande):
     boutons = w.findChildren(QPushButton)
     assert all(b.isEnabled() and b.accessibleName() for b in boutons)
     annonces = ' '.join(f'{b.text()} {b.accessibleName()} {b.toolTip()}' for b in boutons)
-    assert not any(mot in annonces for mot in ('Comparer', 'Enregistrer', 'copie'))
+    assert not any(mot in annonces for mot in ('Enregistrer', 'copie'))
 
 
 def test_n08_clavier_et_noms(fenetre, qtbot, grande):

@@ -123,4 +123,4 @@ def test_n05_budget_en_octets(fenetre, qtbot, dix):
 def test_n05_budget_par_defaut():
     total = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
     assert chargeur.budget_defaut() == min(total // 4, 8 << 30)
-    assert noyau.FILS <= 8
+    assert noyau.FILS == max(1, os.cpu_count() * 3 // 4)    # N1 amendé

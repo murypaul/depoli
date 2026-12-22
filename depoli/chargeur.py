@@ -28,17 +28,22 @@ class Chargeur(QObject):
         self._voulus = []               # courante d'abord
         self._en_cours = {}             # chemin -> Event d'abandon
         self._faits = set()             # traités depuis la dernière demande
-        self._a_lister = None
+        self._gardees = 1             # en tête de _voulus : les images affichées
+        self._a_lister = []           # deux au plus, une par image affichée
         self._arret = False
         self._fils = [threading.Thread(target=self._travailler, daemon=True) for _ in range(fils)]
         self._fils.append(threading.Thread(target=self._parcourir, daemon=True))
         for f in self._fils:
             f.start()
 
-    def demander(self, courante, voisines=()):
-        """Ordonne les chargements ; rend l'image courante si elle est déjà en mémoire."""
+    def demander(self, courante, voisines=(), autre=None):
+        """Ordonne les chargements ; rend l'image courante si elle est déjà en mémoire.
+
+        `autre` : seconde image affichée. Aucune des deux n'est évincée."""
         with self._verrou:
-            self._voulus = list(dict.fromkeys([courante, *voisines]))
+            affichees = [courante] if autre in (None, courante) else [courante, autre]
+            self._gardees = len(affichees)
+            self._voulus = list(dict.fromkeys([*affichees, *voisines]))
             self._faits.clear()
             for chemin, abandon in self._en_cours.items():
                 if chemin not in self._voulus:
@@ -52,16 +57,22 @@ class Chargeur(QObject):
 
     def lister(self, chemin):
         with self._verrou:
-            self._a_lister = chemin
+            autres = [c for c in self._a_lister if c != chemin]
+            self._a_lister = autres[-1:] + [chemin]
             self._verrou.notify_all()
 
     def en_memoire(self, chemin):
         with self._verrou:
             return chemin in self._cache
 
+    def image(self, chemin):
+        """L'image déjà en mémoire, ou None."""
+        with self._verrou:
+            return self._cache.get(chemin)
+
     def occupe(self):
         with self._verrou:
-            return bool(self._en_cours) or self._a_lister is not None or self._suivant() is not None
+            return bool(self._en_cours) or bool(self._a_lister) or self._suivant() is not None
 
     def octets(self):
         with self._verrou:
@@ -79,10 +90,10 @@ class Chargeur(QObject):
 
     # sous verrou
     def _reduire(self):
-        """Retire les images les moins utiles jusqu'au budget ; la courante reste toujours."""
+        """Retire les images les moins utiles jusqu'au budget ; les images affichées restent toujours."""
         total = sum(i.octets for i in self._cache.values())
         autres = [c for c in self._cache if c not in self._voulus]
-        for chemin in autres + [c for c in reversed(self._voulus[1:]) if c in self._cache]:
+        for chemin in autres + [c for c in reversed(self._voulus[self._gardees:]) if c in self._cache]:
             if total <= self.budget:
                 break
             total -= self._cache.pop(chemin).octets
@@ -136,15 +147,15 @@ class Chargeur(QObject):
     def _parcourir(self):
         while True:
             with self._verrou:
-                while not self._arret and self._a_lister is None:
+                while not self._arret and not self._a_lister:
                     self._verrou.wait()
                 if self._arret:
                     return
-                chemin = self._a_lister
+                chemin = self._a_lister[0]
             images = dossier.lister(chemin)
             with self._verrou:
-                encore = self._a_lister == chemin
+                encore = chemin in self._a_lister
                 if encore:
-                    self._a_lister = None
+                    self._a_lister.remove(chemin)
             if encore and not self._arret:
                 self.liste.emit(chemin, images)

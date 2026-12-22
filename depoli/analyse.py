@@ -23,7 +23,7 @@ class Analyse(QObject):
     def __init__(self):
         super().__init__()
         self._verrou = threading.Condition()
-        self._voulue = self._en_cours = None    # seule la dernière demande compte
+        self._voulues, self._en_cours = [], None    # les deux dernières demandes : les images affichées
         self._arret = False
         self._fil = threading.Thread(target=self._travailler, daemon=True)
         self._fil.start()
@@ -31,12 +31,12 @@ class Analyse(QObject):
     def demander(self, image):
         with self._verrou:
             if image.marques is None and image is not self._en_cours:
-                self._voulue = image
+                self._voulues = [i for i in self._voulues if i is not image][-1:] + [image]
                 self._verrou.notify_all()
 
     def occupe(self):
         with self._verrou:
-            return self._voulue is not None or self._en_cours is not None
+            return bool(self._voulues) or self._en_cours is not None
 
     def arreter(self):
         with self._verrou:
@@ -47,12 +47,11 @@ class Analyse(QObject):
     def _travailler(self):
         while True:
             with self._verrou:
-                while not self._arret and self._voulue is None:
+                while not self._arret and not self._voulues:
                     self._verrou.wait()
                 if self._arret:
                     return
-                image = self._en_cours = self._voulue
-                self._voulue = None
+                image = self._en_cours = self._voulues.pop(0)
             try:
                 analyser(image)
             except MemoryError:

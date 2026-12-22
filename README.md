@@ -1,8 +1,17 @@
 # Dépoli
 
-Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
+Visionneuse d'images lourdes et exactes : TIFF 8 et 16 bits, JPEG, PNG. Comparaison de deux images, côte à côte ou en rideau. Les fichiers sont ouverts en lecture seule. Exigences : `docs/02_cctp.md`. Licence : GPL-3.0-or-later (question Q2 ouverte).
 
-## Installer (depuis le dépôt)
+## Installer
+
+```
+./installer.sh             # installe ou met à jour, sans droits d'administration
+./installer.sh --retirer   # retire tout
+```
+
+Python 3.12, gcc et git. Installe la version commitée dans `/mnt/ssd1/app/DEPOLI` (autre dossier : variable `DEPOLI_APP`), la commande `~/.local/bin/depoli`, l'entrée de menu et les icônes. La visionneuse par défaut ne change pas.
+
+## Développer (depuis le dépôt)
 
 Python 3.12 et gcc. Dépendances : PySide6-Essentials, numpy, tifffile, imagecodecs, Pillow.
 
@@ -25,8 +34,6 @@ python3 -m venv .venv
 .venv/bin/python -m depoli [fichier]
 ```
 
-La commande `depoli` est déclarée dans `pyproject.toml` ; `.venv/bin/pip install -e .` la crée (pip télécharge alors setuptools). L'installation sur le poste relève du lot 6.
-
 ## Touches
 
 | Action | Touche |
@@ -39,6 +46,7 @@ La commande `depoli` est déclarée dans `pyproject.toml` ; `.venv/bin/pip insta
 | Rétablir l'affichage | Retour arrière |
 | Grille | G |
 | Garder zoom et réglages | K |
+| Comparer, fermer la comparaison | C (Échap ferme aussi) |
 | Informations | I |
 | Raccourcis | F1 |
 | Zoom, déplacement | molette, + et - ; glisser, Maj + flèches |
@@ -47,6 +55,7 @@ La commande `depoli` est déclarée dans `pyproject.toml` ; `.venv/bin/pip insta
 | Menu | clic droit, touche Menu, Maj+F10 |
 | Fond sombre | B |
 | Plein écran, retour | F ou F11, Échap |
+| Rideau, quand la ligne a le clavier (Tab) | Gauche, Droite |
 | Ouvrir | Ctrl+O |
 
 ## Tester

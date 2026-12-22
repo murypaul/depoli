@@ -18,8 +18,8 @@ from PySide6.QtWidgets import (
 
 from depoli import analyse, chargeur, lecture, rendu, systeme, textes
 from depoli.icones import icone
-from depoli.panneaux import Aide, Barre, Curseur, Infos, Nom, groupe
-from depoli.vue import DROITE, FACTEUR, FOND_MOYEN, FOND_SOMBRE, GAUCHE, MIROIR_H, MIROIR_V, Vue
+from depoli.panneaux import Aide, Barre, Curseur, Etiquette, Infos, Nom, Rideau, groupe
+from depoli.vue import COTE, DROITE, FACTEUR, FOND_MOYEN, FOND_SOMBRE, GAUCHE, MIROIR_H, MIROIR_V, RIDEAU, Vue
 
 ICONES = Path(__file__).resolve().parent.parent / 'icones'
 PAS = 0.15    # déplacement au clavier, en part de la fenêtre
@@ -62,11 +62,21 @@ QWidget#puce QLabel, QWidget#pas QLabel, QFrame#dialogue QLabel { border: 0; }
 QLabel#modifie { color: #e0b468; font-weight: 600; }
 QPushButton#pas_a_pas { min-height: 24px; min-width: 16px; padding: 2px 6px; }
 QPushButton#plein_texte:checked { background: #d0d0d0; color: #1a1a1a; }
+QWidget#segment { background: #1e1e1e; border-radius: 8px; }
+QWidget#etiquette { background: #262626; border: 2px solid #262626; border-radius: 8px; }
+QWidget#etiquette[actif="true"] { border-color: #d0d0d0; }
+QWidget#etiquette QPushButton { font-size: 13px; min-height: 22px; padding: 1px 6px; }
 """
 
 
 class Menu(QMenu):
-    """Touche affichée à droite, en plus léger."""
+    """Touche, ou nom de fichier, affiché à droite en plus léger."""
+
+    def elargir(self):
+        """Libellé et valeur de droite tiennent sur une ligne."""
+        m = self.fontMetrics()
+        self.setMinimumWidth(max((m.horizontalAdvance(a.text()) + m.horizontalAdvance(a.data()) + 80
+                                  for a in self.actions() if a.data()), default=0))
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -129,16 +139,34 @@ class Accueil(QWidget):
         p.drawPath(octogone)
 
 
-class Depot(QLabel):
-    """Zone de dépôt pendant un glisser."""
+class Depot(QWidget):
+    """Zones de dépôt pendant un glisser."""
 
     def __init__(self, parent):
-        super().__init__(textes.OUVRIR, parent)
-        self.setAlignment(Qt.AlignCenter)
+        super().__init__(parent)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setStyleSheet('background: rgba(56, 56, 56, 217); border: 2px solid #ededed; border-radius: 14px;'
-                           'font-size: 22px;')
+        boite = QHBoxLayout(self)
+        boite.setContentsMargins(0, 0, 0, 0)
+        boite.setSpacing(10)
+        self.zones = [QLabel(), QLabel()]
+        for z in self.zones:
+            z.setAlignment(Qt.AlignCenter)
+            z.setWordWrap(True)
+            boite.addWidget(z, 1)
         self.hide()
+
+    def montrer(self, textes_zones, visee):
+        for k, z in enumerate(self.zones):
+            z.setVisible(k < len(textes_zones))
+            if k >= len(textes_zones):
+                continue
+            z.setText(textes_zones[k])
+            trait, fond = (('solid #ededed', 'rgba(56, 56, 56, 217)') if k == visee
+                           else ('dashed #a8a8a8', 'rgba(38, 38, 38, 190)'))
+            z.setStyleSheet(f'background: {fond}; border: 2px {trait}; border-radius: 14px; font-size: 22px;'
+                            'padding: 12px;')
+        self.show()
+        self.raise_()
 
 
 class Fenetre(QWidget):
@@ -155,8 +183,9 @@ class Fenetre(QWidget):
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)
 
-        self.courant = None
-        self.images = []
+        self.chemins = [None, None]    # image de chaque côté ; le second ne sert qu'en comparaison
+        self._montre = [None, None]    # chemin dont chaque côté montre l'image ou l'erreur
+        self.dossiers = {}             # dossier -> images, pour les côtés affichés
         self.dernier_menu = None
         self._profil_ecran = profil_ecran
         self._ecrans = {}
@@ -179,6 +208,16 @@ class Fenetre(QWidget):
         self.resize(self.preferences.value('taille', QSize(1280, 800), QSize))
         self._vide(True)
         QApplication.instance().installEventFilter(self)
+
+    # côtés
+    @property
+    def courant(self):
+        return self.chemins[self.vue.actif]
+
+    @property
+    def images(self):
+        """Images du dossier du côté actif."""
+        return self.dossiers.get(os.path.dirname(self.courant or ''), [])
 
     # construction
     def _bouton(self, texte, action, infobulle='', nom='', dessin=None):
@@ -299,13 +338,29 @@ class Fenetre(QWidget):
         self.b_infos = self._outil(textes.INFOS, self.basculer_infos, textes.INFOS_BULLE, 'infos')
         self.b_aide = self._bouton('?', self.aide_raccourcis, textes.RACCOURCIS_BULLE)
         self.b_aide.setAccessibleName(textes.RACCOURCIS)
-        for b in (self.b_infos, self.b_plein, self.b_aide):
+        self.b_comparer = self._outil(textes.COMPARER, self.basculer_comparaison, textes.COMPARER_BULLE,
+                                      'comparer')
+        self.b_cote = self._bouton(textes.COTE_A_COTE, lambda: self.disposer(COTE))
+        self.b_rideau = self._bouton(textes.RIDEAU, lambda: self.disposer(RIDEAU))
+        for b in (self.b_cote, self.b_rideau):
+            b.setCheckable(True)
+        self.segment = groupe(self.b_cote, self.b_rideau, ecart=2)
+        self.segment.setObjectName('segment')
+        self.segment.setAttribute(Qt.WA_StyledBackground)
+        self.segment.hide()
+        h.addWidget(self.segment)
+        for b in (self.b_comparer, self.b_infos, self.b_plein, self.b_aide):
             h.addWidget(b)
 
         self.vue = Vue()
         self.vue.change.connect(self._zoom_change)
         self.vue.survol.connect(self._pixel)
         self.vue.menu.connect(self.ouvrir_menu)
+        self.vue.actif_change.connect(self._actif_change)
+        self.etiquettes = [Etiquette(self.vue, lambda k=k: self.vue.activer(k), lambda k=k: self.changer(k))
+                           for k in (0, 1)]
+        self.rideau = Rideau(self.vue)
+        self.rideau.tire.connect(self.vue.tirer)
         self.b_prec = self._bouton('', lambda: self.aller(-1), nom='bord', dessin='precedente')
         self.b_suiv = self._bouton('', lambda: self.aller(1), nom='bord', dessin='suivante')
         for b, nom in ((self.b_prec, textes.PRECEDENTE), (self.b_suiv, textes.SUIVANTE)):
@@ -369,68 +424,182 @@ class Fenetre(QWidget):
     # navigation
     def ouvrir(self, chemin):
         chemin = os.path.abspath(chemin)
-        if os.path.dirname(chemin) != os.path.dirname(self.courant or ''):
-            self.images = []
+        if self.vue.mode:
+            self._quitter_comparaison()
         self._vide(False)
         self._choisir_courant(chemin)
         self.setFocus()
 
     def _choisir_courant(self, chemin):
-        if chemin != self.courant and not self.garder:
+        """Change l'image du côté actif."""
+        if chemin != self.courant and not self.garder and not self.vue.mode:
             self.vue.reinitialiser()
-        self.courant = chemin
-        nom = os.path.basename(chemin)
-        self.nom.dire(nom)
-        self.setWindowTitle(f'{nom} - {textes.APPLICATION}')
-        self._placer_position()
+        self.chemins[self.vue.actif] = chemin
+        self._nommer()
         self._demander()
         self.chargeur.lister(chemin)
 
-    def _voisines(self):
-        if self.courant not in self.images or len(self.images) < 2:
-            return []
-        i, n = self.images.index(self.courant), len(self.images)
-        return [self.images[(i + 1) % n], self.images[(i - 1) % n]]
+    def _nommer(self):
+        """Nom, titre et position suivent le côté actif."""
+        nom = os.path.basename(self.courant)
+        self.nom.dire(nom)
+        self.setWindowTitle(f'{nom} - {textes.APPLICATION}')
+        self._placer_position()
+        self._placer_flottants()
+
+    def _actif_change(self):
+        self._nommer()
+        self._demander()
+        self._renseigner()
+
+    def _voisine(self, k, pas):
+        """Image suivante (pas = 1) ou précédente du dossier du côté `k`, en sautant les images affichées."""
+        chemin = self.chemins[k]
+        images = self.dossiers.get(os.path.dirname(chemin), [])
+        if chemin not in images:
+            return None
+        affichees = (chemin, self.chemins[1 - k] if self.vue.mode else None)
+        i = images.index(chemin)
+        for n in (1, 2):
+            voisine = images[(i + n * pas) % len(images)]
+            if voisine not in affichees:
+                return voisine
+        return None
 
     def _demander(self):
-        image = self.chargeur.demander(self.courant, self._voisines())
-        if image is not None:
-            if image is not self.vue.image:
-                self._afficher(image)
-        elif self.vue.image is None or self.vue.image.chemin != self.courant:
-            self.vue.vider(textes.LECTURE)
-            self._renseigner()
+        a = self.vue.actif
+        voisines = [c for c in (self._voisine(a, 1), self._voisine(a, -1)) if c]
+        image = self.chargeur.demander(self.courant, voisines, self.chemins[1 - a] if self.vue.mode else None)
+        for k in self.vue.cotes():
+            chemin = self.chemins[k]
+            trouvee = image if k == a else self.chargeur.image(chemin)
+            if trouvee is not None:
+                self._montre[k] = chemin
+                if trouvee is not self.vue.images[k]:
+                    self._afficher(trouvee, k)
+            elif self._montre[k] != chemin:
+                self.vue.vider(textes.LECTURE, k)
+                self._renseigner()
 
     def _recu(self, chemin, resultat):
-        if chemin != self.courant:
-            return    # chargement périmé
-        if isinstance(resultat, lecture.Illisible):
-            self.vue.vider(textes.ILLISIBLE.format(os.path.basename(chemin), resultat))
-            self._renseigner()
-        elif resultat is not self.vue.image:
-            self._afficher(resultat)
+        for k in self.vue.cotes():
+            if chemin != self.chemins[k]:
+                continue    # chargement périmé, ou de l'autre côté
+            self._montre[k] = chemin
+            if isinstance(resultat, lecture.Illisible):
+                self.vue.vider(textes.ILLISIBLE.format(os.path.basename(chemin), resultat), k)
+                self._renseigner()
+            elif resultat is not self.vue.images[k]:
+                self._afficher(resultat, k)
 
-    def _afficher(self, image):
-        self.vue.montrer(image)
+    def _afficher(self, image, k):
+        self.vue.montrer(image, k)
         self._renseigner()
 
     def _liste_recue(self, chemin, images):
-        if self.courant is None or os.path.dirname(chemin) != os.path.dirname(self.courant):
+        utiles = {os.path.dirname(c) for c in self.chemins if c}
+        dossier = os.path.dirname(chemin)
+        if dossier not in utiles or chemin not in images:
             return
-        if self.courant not in images:
-            return
-        self.images = images
+        self.dossiers = {d: v for d, v in self.dossiers.items() if d in utiles}
+        self.dossiers[dossier] = images
         self._placer_position()
         self._demander()
+        self._placer_flottants()
 
     def aller(self, pas=0, index=None):
-        if not self.images or self.courant not in self.images:
+        """Fait défiler le côté actif dans son dossier."""
+        images = self.images
+        if self.courant not in images:
             return
         if index is None:
-            index = self.images.index(self.courant) + pas
-        chemin = self.images[index % len(self.images)]
-        if chemin != self.courant:
+            chemin = self._voisine(self.vue.actif, pas)
+        else:
+            chemin = images[index % len(images)]
+            if self.vue.mode and chemin == self.chemins[1 - self.vue.actif]:
+                chemin = images[(index + (1 if index >= 0 else -1)) % len(images)]
+        if chemin and chemin != self.courant:
             self._choisir_courant(chemin)
+
+    # comparaison
+    def comparer(self, chemin):
+        """Hors comparaison, `chemin` arrive à droite ; en comparaison, il remplace le côté actif."""
+        chemin = os.path.abspath(chemin)
+        if not self.vue.mode:
+            self._montre[1] = None
+            self.chemins[1] = chemin
+            self.vue.comparer()
+            self._vide(False)
+        self._choisir_courant(chemin)
+        self._renseigner()
+        self.setFocus()
+
+    def comparer_deux(self, gauche, droite):
+        mode = self.vue.mode or COTE
+        self.ouvrir(gauche)
+        self.comparer(droite)
+        self.disposer(mode)
+
+    def _quitter_comparaison(self):
+        a = self.vue.actif
+        self.chemins = [self.chemins[a], None]
+        self._montre = [self._montre[a], None]
+        self.vue.seul()
+        self._etat_outils()
+
+    def fermer_comparaison(self):
+        """L'image du côté actif reste affichée."""
+        self._quitter_comparaison()
+        self._actif_change()
+        self.setFocus()
+
+    def basculer_comparaison(self):
+        if self.vue.mode:
+            self.fermer_comparaison()
+            return
+        self._etat_outils()    # le clic a coché le bouton
+        coin = self.b_comparer.mapToGlobal(self.b_comparer.rect().bottomLeft())
+        self.ouvrir_choix(coin)
+
+    def disposer(self, mode):
+        self.vue.disposer(mode)
+        self._etat_outils()
+
+    def menu_choix(self):
+        """Image à comparer : la voisine dans le dossier du côté actif, ou un fichier."""
+        menu = Menu(self)
+        a = self.vue.actif
+        for libelle, pas in ((textes.SUIVANTE, 1), (textes.PRECEDENTE, -1)):
+            chemin = self._voisine(a, pas)
+            if chemin:
+                action = menu.addAction(libelle)
+                action.setData(menu.fontMetrics().elidedText(os.path.basename(chemin), Qt.ElideMiddle, 260))
+                action.triggered.connect(lambda _=False, c=chemin: self.comparer(c))
+        if menu.actions():
+            menu.addSeparator()
+        menu.addAction(textes.CHOISIR_FICHIER).triggered.connect(lambda _=False: self._choisir_a_comparer())
+        menu.elargir()
+        return menu
+
+    def _choisir_a_comparer(self):
+        chemin = self.demander_fichier()
+        if chemin:
+            self.comparer(chemin)
+
+    def ouvrir_choix(self, ou):
+        self._montrer_menu(self.menu_choix(), ou)
+
+    def changer(self, k):
+        """« Changer… » sous la vue `k`."""
+        self.vue.activer(k)
+        e = self.etiquettes[k]
+        self.ouvrir_choix(e.mapToGlobal(e.rect().topLeft()))
+
+    def _montrer_menu(self, menu, ou):
+        if self.dernier_menu is not None:
+            self.dernier_menu.deleteLater()
+        self.dernier_menu = menu
+        menu.popup(ou)
 
     def choisir(self):
         chemin = self.demander_fichier()
@@ -470,12 +639,14 @@ class Fenetre(QWidget):
 
     def _analyser(self):
         """Demande l'histogramme et les zones écrêtées quand ils sont à montrer."""
-        i = self.vue.image
-        if i is not None and i.marques is None and (self.infos_ouvertes or self.vue.ecretage):
-            self.analyse.demander(i)
+        a = self.vue.actif
+        cotes = (a, 1 - a) if self.vue.ecretage else (a,) if self.infos_ouvertes else ()
+        for i in (self.vue.images[k] for k in cotes):
+            if i is not None and i.marques is None:
+                self.analyse.demander(i)
 
     def _analyse_faite(self, image, reussie):
-        if image is not self.vue.image:
+        if image not in self.vue.images:
             return
         if not reussie:
             self.legende.dire(textes.MEMOIRE)
@@ -513,15 +684,34 @@ class Fenetre(QWidget):
         for etiquette, n in zip(self.v_grille, (v.colonnes, v.rangees), strict=True):
             etiquette.setText(str(n))
         plein = bool(self.windowState() & Qt.WindowFullScreen)
-        self.puce.setVisible(v.image is not None and v.modifie and not plein)
-        self.pas.setVisible(v.image is not None and v.grille and not plein)
+        self.b_comparer.setChecked(bool(v.mode))
+        self.segment.setVisible(bool(v.mode))
+        self.b_cote.setChecked(v.mode == COTE)
+        self.b_rideau.setChecked(v.mode == RIDEAU)
+        self.puce.setVisible(v.ref is not None and v.modifie and not plein)
+        self.pas.setVisible(v.ref is not None and v.grille and not plein)
         self._placer_flottants()
 
     def _placer_flottants(self):
         self.puce.adjustSize()
         self.puce.move(12, 12)
         self.pas.adjustSize()
-        self.pas.move((self.vue.width() - self.pas.width()) // 2, self.vue.height() - self.pas.height() - 12)
+        v = self.vue
+        self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
+        for k, e in enumerate(self.etiquettes):
+            chemin = self.chemins[k]
+            e.setVisible(bool(v.mode) and chemin is not None)
+            if not v.mode or chemin is None:
+                continue
+            e.dire(os.path.basename(chemin), k == v.actif, int(v.width() * .46))
+            x = 12 if k == 0 else v.width() - e.width() - 12
+            e.move(x, v.height() - e.height() - 12)
+            if self.pas.geometry().intersects(e.geometry()):
+                self.pas.move(self.pas.x(), e.y() - self.pas.height() - 8)
+        self.rideau.setVisible(v.mode == RIDEAU)
+        if v.mode == RIDEAU:
+            self.rideau.placer(v.rect_cote(1).left())
+            self.rideau.raise_()
 
     # affichage des informations
     def _placer_position(self):
@@ -553,8 +743,10 @@ class Fenetre(QWidget):
         if self.infos_ouvertes:
             self.infos.montrer(i, self.vue.ecran)
         legende = ''
-        if i is not None and self.vue.ecretage:
-            legende = textes.CALCUL if i.marques is None else textes.LEGENDE_ECRETEES
+        affichees = [x for x in self.vue.images if x is not None]
+        if affichees and self.vue.ecretage:
+            calcul = any(x.marques is None for x in affichees)
+            legende = textes.CALCUL if calcul else textes.LEGENDE_ECRETEES
         self.legende.dire(legende)
         self.legende.setVisible(bool(legende))
         self._ranger_etat()
@@ -646,27 +838,30 @@ class Fenetre(QWidget):
     # menu
     def menu_image(self, pos):
         """Menu du clic droit ; `pos` : point visé dans la vue."""
-        actions = {textes.MENU[0][0]: lambda: self.vue.un_pour_un(pos),
-                   textes.MENU[1][0]: self.vue.tout,
-                   textes.MENU[3][0]: lambda: QApplication.clipboard().setText(self.courant),
-                   textes.MENU[4][0]: lambda: self.ouvrir_dossier(self.courant)}
+        chemin, ou = self.courant, self.vue.mapToGlobal(pos.toPoint() if isinstance(pos, QPointF) else pos)
+        entrees = (
+            (textes.MENU_UN, '1', lambda: self.vue.un_pour_un(pos)),
+            (textes.MENU_ENTIERE, 'Ctrl+0', self.vue.tout),
+            None,
+            (textes.CHANGER_IMAGE if self.vue.mode else textes.COMPARER_AVEC, 'C', lambda: self.ouvrir_choix(ou)),
+            None,
+            (textes.COPIER, '', lambda: QApplication.clipboard().setText(chemin)),
+            (textes.DOSSIER, '', lambda: self.ouvrir_dossier(chemin)),
+        )
         menu = Menu(self)
-        for entree in textes.MENU:
+        for entree in entrees:
             if entree is None:
                 menu.addSeparator()
                 continue
-            libelle, touche = entree
+            libelle, touche, action = entree
             a = menu.addAction(libelle)
             a.setData(touche)
-            a.triggered.connect(lambda _=False, f=actions[libelle]: f())
-            a.setEnabled(self.vue.image is not None or libelle in (textes.MENU[3][0], textes.MENU[4][0]))
+            a.triggered.connect(lambda _=False, f=action: f())
+            a.setEnabled(self.vue.image is not None or libelle not in (textes.MENU_UN, textes.MENU_ENTIERE))
         return menu
 
     def ouvrir_menu(self, pos, ou):
-        if self.dernier_menu is not None:
-            self.dernier_menu.deleteLater()
-        self.dernier_menu = self.menu_image(pos)
-        self.dernier_menu.popup(ou)
+        self._montrer_menu(self.menu_image(pos), ou)
 
     def ouvrir_dossier(self, chemin):
         systeme.ouvrir_dossier(chemin)
@@ -689,7 +884,7 @@ class Fenetre(QWidget):
         elif (e.type() == QEvent.KeyPress and isinstance(e, QKeyEvent) and isinstance(objet, QWidget)
               and objet.window() is self and not isinstance(objet, QMenu)):
             fleches = (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down)
-            if isinstance(objet, Curseur) and e.key() in fleches and not e.modifiers() & Qt.ShiftModifier:
+            if isinstance(objet, Curseur | Rideau) and e.key() in fleches and not e.modifiers() & Qt.ShiftModifier:
                 return False    # les flèches règlent le curseur qui a le clavier
             return self.touche(e)
         return False
@@ -726,7 +921,11 @@ class Fenetre(QWidget):
         if k == Qt.Key_Escape:
             if plein:
                 self.plein_ecran()
-            return plein
+            elif self.vue.mode:
+                self.fermer_comparaison()
+            else:
+                return False
+            return True
         if self.courant is None:
             return False
         if un:
@@ -765,6 +964,8 @@ class Fenetre(QWidget):
             self.basculer_grille()
         elif k == Qt.Key_K:
             self.basculer_garder()
+        elif k == Qt.Key_C:
+            self.basculer_comparaison()
         elif k == Qt.Key_I:
             self.basculer_infos()
         elif k == Qt.Key_B:
@@ -785,25 +986,56 @@ class Fenetre(QWidget):
 
     # glisser-déposer
     @staticmethod
-    def _fichier(e):
-        return next((u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()), None)
+    def _fichiers(e):
+        return [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+
+    def zones(self, n):
+        """Textes des zones proposées pour `n` fichiers : une, ou la moitié gauche puis la droite."""
+        if n == 2:
+            return [textes.COMPARER_DEUX]
+        if n > 2 or self.courant is None:
+            return [textes.OUVRIR]
+        if self.vue.mode:
+            return [textes.REMPLACER.format(os.path.basename(c)) for c in self.chemins]
+        return [textes.OUVRIR, textes.COMPARER]
+
+    def _visee(self, zones, e):
+        return int(len(zones) > 1 and e.position().x() >= self.width() / 2)
 
     def dragEnterEvent(self, e):
-        if self._fichier(e):
-            e.acceptProposedAction()
+        if self._fichiers(e):
             self.depot.setGeometry(self.rect().adjusted(14, 14, -14, -14))
-            self.depot.show()
-            self.depot.raise_()
+            self.dragMoveEvent(e)
+
+    def dragMoveEvent(self, e):
+        fichiers = self._fichiers(e)
+        if fichiers:
+            e.acceptProposedAction()
+            zones = self.zones(len(fichiers))
+            self.depot.montrer(zones, self._visee(zones, e))
 
     def dragLeaveEvent(self, _):
         self.depot.hide()
 
     def dropEvent(self, e):
         self.depot.hide()
-        chemin = self._fichier(e)
-        if chemin:
-            e.acceptProposedAction()
-            self.ouvrir(chemin)
+        fichiers = self._fichiers(e)
+        if not fichiers:
+            return
+        e.acceptProposedAction()
+        zones = self.zones(len(fichiers))
+        visee = self._visee(zones, e)
+        if len(fichiers) == 2:
+            self.comparer_deux(*fichiers)
+        elif len(zones) == 1:
+            self.ouvrir(fichiers[0])
+        elif self.vue.mode:
+            self.vue.activer(visee)
+            self.comparer(fichiers[0])
+        elif visee:
+            self.comparer(fichiers[0])
+        else:
+            self.ouvrir(fichiers[0])
 
     def closeEvent(self, e):
         if not self.windowState() & (Qt.WindowFullScreen | Qt.WindowMaximized):

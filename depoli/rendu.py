@@ -60,11 +60,13 @@ class Ecran:
             return self._ol, self._ol, None
         cle = contraste, alpha
         if cle not in self._contraste:
+            # deux images comparées peuvent différer par leur alpha : les deux tables restent
             code = np.clip(.5 + couleur.facteur_contraste(contraste) * (self._code - .5), 0, 1)
             olc = np.ascontiguousarray(np.rint(code * 255), np.uint8)
             kl = np.ascontiguousarray([c(v) for c, v in zip(self.profil.courbes, code, strict=True)],
                                       np.float32) if alpha else None
-            self._contraste = {cle: (olc, kl)}
+            self._contraste = {c: t for c, t in self._contraste.items() if c[0] == contraste}
+            self._contraste[cle] = olc, kl
         return (self._ol, *self._contraste[cle])
 
     def lineaire(self, code):

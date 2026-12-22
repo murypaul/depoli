@@ -17,7 +17,18 @@ UN_TOUCHE = '1:1 (1)'
 AJUSTER = 'Ajuster'
 AJUSTER_TOUCHE = 'Image entière (Ctrl+0)'
 
-MENU = (('1:1', '1'), ('Image entière', 'Ctrl+0'), None, ('Copier le chemin', ''), ('Ouvrir le dossier', ''))
+MENU_UN, MENU_ENTIERE = '1:1', 'Image entière'
+COMPARER_AVEC, CHANGER_IMAGE = 'Comparer avec…', "Changer d'image…"
+COPIER, DOSSIER = 'Copier le chemin', 'Ouvrir le dossier'
+
+COMPARER = 'Comparer'
+COMPARER_BULLE = 'Comparer (C)'
+COTE_A_COTE = 'Côte à côte'
+RIDEAU = 'Rideau'
+CHOISIR_FICHIER = 'Choisir un fichier…'
+CHANGER = 'Changer…'
+REMPLACER = 'Remplacer {}'
+COMPARER_DEUX = 'Comparer les deux images'
 
 LECTURE = 'Lecture en cours'
 SANS_PROFIL = 'Sans profil : sRGB supposé'
@@ -110,6 +121,7 @@ TOUCHES = (
     ("Rétablir l'affichage", 'Retour arrière'),
     ('Grille', 'G'),
     ('Garder zoom et réglages', 'K'),
+    ('Comparer, fermer la comparaison', 'C'),
     ('Informations', 'I'),
     ('Fond gris moyen, fond sombre', 'B'),
     ('Ouvrir', 'Ctrl+O'),

@@ -168,7 +168,7 @@ def test_n06_fichiers_inchanges(fenetre, qtbot, ecrire):
     for cle in (Qt.Key_Right, Qt.Key_Right, Qt.Key_1, Qt.Key_Plus, Qt.Key_Delete, Qt.Key_F, Qt.Key_Escape, Qt.Key_B):
         touche(w, cle)
         attendre(qtbot, w)
-    w.menu_image(QPoint(5, 5)).actions()[3].trigger()
+    w.menu_image(QPoint(5, 5)).actions()[5].trigger()
     w.close()
     assert {c: empreinte(c) for c in chemins} == avant
     assert sorted(chemins[0].parent.iterdir()) == contenu    # aucun fichier déposé près des images

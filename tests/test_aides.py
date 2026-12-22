@@ -430,7 +430,7 @@ def test_e2_11_raccourcis(fenetre, qtbot, ecrire):
     affiche = ' '.join(f'{a} {t}' for a, t in textes.TOUCHES)
     for mot in ('R, Maj+R', 'Négatif', 'Grille', 'Garder', 'Informations', 'Retour arrière', 'F1'):
         assert mot in affiche
-    assert not any(mot in affiche for mot in ('Comparer', 'Enregistrer', 'copie'))
+    assert not any(mot in affiche for mot in ('Enregistrer', 'copie'))
 
 
 def test_e2_11_aide_sans_image(fenetre):
@@ -467,5 +467,5 @@ def test_menu_desactive_sans_image(fenetre, qtbot, tmp_path):
     (tmp_path / 'x.png').write_bytes(b'rien')
     w = fenetre(tmp_path / 'x.png')
     actions = [a for a in w.menu_image(QPoint()).actions() if not a.isSeparator()]
-    assert [a.isEnabled() for a in actions] == [False, False, True, True]
+    assert [a.isEnabled() for a in actions] == [False, False, True, True, True]
     assert 'QMenu::item:disabled' in w.styleSheet()

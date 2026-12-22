@@ -16,6 +16,7 @@ TRACES = {
     'gris': 'M3 3h14v14H3zM7.7 3v14M12.3 3v14M14 6h1M14 9h1M14 12h1',
     'grille': 'M5 2h10l3 3v10l-3 3H5l-3-3V5zM2 10h16M10 2v16',
     'garder': 'M5 9V6a5 5 0 0 1 10 0v3M3 9h14v9H3z',
+    'comparer': 'M2 3h16v14H2zM10 3v14',
     'infos': 'M10 9v5M10 6v.1M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
 }
 CLAIR, SOMBRE = '#ededed', '#1a1a1a'    # sombre : sur le fond clair d'un bouton enfoncé
