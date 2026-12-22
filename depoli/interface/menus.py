@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QApplication, QMenu
 
 from depoli import textes
+from depoli.interface import bureau
 from depoli.lecture import rti
 from depoli.lecture.dossier import nom
 
@@ -38,8 +39,10 @@ def menu_image(fenetre, pos):
         None,
         (textes.CHANGER_IMAGE if vue.mode else textes.COMPARER_AVEC, 'C', lambda: fenetre.ouvrir_choix(ou), True),
         None,
+        (textes.COPIER_VUE, 'Ctrl+C', fenetre.copier_vue, avec_image),
         (textes.COPIE_MENU, '', fenetre.copies.ouvrir, fenetre.copies.possible()),
         None,
+        (textes.OUVRIR_AVEC, '', lambda: fenetre.ouvrir_avec(chemin, ou), True),
         (textes.COPIER, '', lambda: QApplication.clipboard().setText(chemin), True),
         (textes.DOSSIER, '', lambda: fenetre.ouvrir_dossier(chemin), True),
     )
@@ -53,6 +56,17 @@ def menu_image(fenetre, pos):
         a.setData(touche)
         a.triggered.connect(lambda _=False, f=action: f())
         a.setEnabled(actif)
+    return menu
+
+
+def menu_applications(fenetre, chemin):
+    """« Ouvrir avec… » : l'original est transmis à l'application choisie."""
+    menu = Menu(fenetre)
+    for app in bureau.applications_pour(chemin):
+        a = menu.addAction(bureau.icone_application(app.icone), app.nom.replace('&', '&&'))
+        a.triggered.connect(lambda _=False, x=app: fenetre.lancer_application(x, chemin))
+    if not menu.actions():
+        menu.addAction(textes.AUCUNE_APPLICATION).setEnabled(False)
     return menu
 
 

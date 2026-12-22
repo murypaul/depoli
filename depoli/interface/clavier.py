@@ -33,6 +33,8 @@ def traiter(fenetre, e):
             vue.un_pour_un()
         elif k == Qt.Key_O:
             fenetre.choisir()
+        elif k == Qt.Key_C:
+            fenetre.copier_vue()
         else:
             return False
         return True

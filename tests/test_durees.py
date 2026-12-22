@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QApplication
 
 from depoli import filtres, noyau, rendu
+from depoli.interface.vue import COTE, RIDEAU
 from depoli.lecture import analyse, fichier, rti
 from depoli.orientation import DROITE
 from outils import touche
@@ -224,3 +225,64 @@ def test_duree_de_la_loupe(fenetre, gros):
     ms = _mediane(w.vue.composer_loupe)
     print(f'loupe avec contraste local et couleurs décorrélées : {ms:.1f} ms')
     assert ms < 16
+
+
+@pytest.mark.parametrize('mode', [COTE, RIDEAU])
+def test_duree_en_comparaison(fenetre, qtbot, ecrire, mode):
+    w = fenetre(ecrire('n/a.tif', fabrique.hasard(2000, 3000, 3, np.uint16), compression=None),
+                taille=(1920, 1080))
+    w.comparer(str(ecrire('n/b.tif', fabrique.hasard(2400, 3200, 3, np.uint16, graine=3), compression=None)))
+    attendre(qtbot, w)
+    w.disposer(mode)
+    v = w.vue
+    for z in (1, .51, .27):
+        v.zoomer(z / v.zoom())
+        sens, durees = 1, []
+        for _ in range(15):
+            sens = -sens
+            debut = time.perf_counter()
+            v.deplacer(7 * sens, 5 * sens)
+            v.repaint()
+            durees.append((time.perf_counter() - debut) * 1000)
+        ms = sorted(durees)[7]
+        print(f'comparaison {mode}, zoom {z} : {ms:.1f} ms')
+        assert ms < 16, (mode, z)
+
+
+def test_duree_avec_la_pipette(fenetre, gros):
+    """E10.1 : zone de 101 px suivie au pointeur, mesure, L*a*b* et dessin."""
+    w = fenetre(gros, taille=(1920, 1080))
+    touche(w, Qt.Key_A)
+    w.flottants.analyse.b_pipette.click()
+    v = w.vue
+    v.cote_pipette = 101
+    v.un_pour_un()
+    k = [0]
+
+    def pas():
+        k[0] += 1
+        v.pointeur = QPointF(600 + k[0] % 50, 500)
+        v._suivre()
+        v.repaint()
+
+    ms = _mediane(pas)
+    print(f'pipette 101 px, mesure et dessin : {ms:.1f} ms')
+    assert 'L* ' in w.flottants.analyse.releve.text() and ms < 16
+
+    def deplacer():
+        k[0] += 1
+        v.deplacer(7 if k[0] % 2 else -7, 0)
+        v.repaint()
+
+    ms = _mediane(deplacer)
+    print(f'déplacement avec la pipette : {ms:.1f} ms')
+    assert ms < 16
+
+
+def test_duree_de_la_copie_de_la_vue(fenetre, gros):
+    w = fenetre(gros, taille=(1920, 1080))
+    for z in (1, .27):
+        w.vue.zoomer(z / w.vue.zoom())
+        ms = _mediane(w.copier_vue, 5)
+        print(f'copie de la vue, zoom {z} : {ms:.1f} ms')
+        assert ms < 500

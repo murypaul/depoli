@@ -103,6 +103,7 @@ class ImageZones(HorsMemoire):
         # (à l'écran, autour) des trois dernières fenêtres calculées : la même image peut être des deux côtés, et sous
         # la loupe
         self._demandes, self.pointeur = deque(maxlen=3), []
+        self.sonde = []    # segments de la zone mesurée par la pipette
         petits = [m for m, p in plans.items() if max(p.largeur, p.hauteur) <= FOND_MAXI]
         self.fond_m = min(petits) if petits else max(plans)
         self._fond_fichier = self._lire_fond(annule)
@@ -161,7 +162,7 @@ class ImageZones(HorsMemoire):
                 return
             self._cache[cle] = bloc
             self._octets_cache += bloc[0].nbytes
-            utiles = {*self.visibles, *self.pointeur, *self.voisins}
+            utiles = {*self.visibles, *self.pointeur, *self.sonde, *self.voisins}
             for vieille in [c for c in self._cache if c not in utiles]:
                 if self._octets_cache <= limite:
                     break
@@ -170,7 +171,7 @@ class ImageZones(HorsMemoire):
     def a_lire(self):
         """Segments manquants les plus urgents : sous le pointeur et à l'écran, puis autour."""
         with self._verrou:
-            for groupe in (self.pointeur + self.visibles, self.voisins):
+            for groupe in (self.pointeur + self.sonde + self.visibles, self.voisins):
                 manquants = list(dict.fromkeys(c for c in groupe if c not in self._cache))
                 if manquants:
                     return manquants
@@ -178,7 +179,7 @@ class ImageZones(HorsMemoire):
 
     def montrables(self):
         with self._verrou:
-            return all(c in self._cache for c in self.pointeur + self.visibles)
+            return all(c in self._cache for c in self.pointeur + self.sonde + self.visibles)
 
     def lire_segment(self, cle):
         m, k = cle
@@ -192,7 +193,7 @@ class ImageZones(HorsMemoire):
     def oublier_demandes(self):
         with self._verrou:
             self._demandes.clear()
-            self.pointeur = []
+            self.pointeur, self.sonde = [], []
 
     def _assembler(self, m, boite):
         """Zone affichée `boite` du niveau m, et vrai si tous ses segments étaient lus."""
@@ -321,6 +322,18 @@ class ImageZones(HorsMemoire):
             return [int(b[y - b_y, x - b_x]) for b, _, b_x, b_y in blocs]
         bloc, _, x0, y0 = blocs[0]
         return [int(v) for v in bloc[y - y0, x - x0]]
+
+    def zone(self, x0, y0, x1, y1):
+        """Seuls les segments de la zone sont demandés."""
+        plan = self.plans[0]
+        cles = [(0, k) for k in plan.segments(*self.boite_fichier(x0, y0, x1, y1))]
+        valeurs, complet = self._assembler(0, (x0, y0, x1, y1))
+        if complet:
+            return valeurs
+        with self._verrou:
+            self.sonde, self.attendu = cles, True
+        self._reveiller()
+        return None
 
     # calcul en fond
     def _besoin_niveaux(self):

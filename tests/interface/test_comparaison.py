@@ -1,6 +1,5 @@
 """Comparer deux images : côte à côte, rideau, dépôt."""
 import os
-import time
 
 import fabrique
 import numpy as np
@@ -358,28 +357,6 @@ def test_depot(fenetre, qtbot, serie):
     assert depot(w, [a, b], 600) == ['Comparer les deux images']
     attendre(qtbot, w)
     assert noms(w) == ['1.png', '2.png'] and w.vue.mode == COTE
-
-
-@pytest.mark.parametrize('mode', [COTE, RIDEAU])
-def test_duree_en_comparaison(fenetre, qtbot, ecrire, mode):
-    w = fenetre(ecrire('n/a.tif', fabrique.hasard(2000, 3000, 3, np.uint16), compression=None),
-                taille=(1920, 1080))
-    w.comparer(str(ecrire('n/b.tif', fabrique.hasard(2400, 3200, 3, np.uint16, graine=3), compression=None)))
-    attendre(qtbot, w)
-    w.disposer(mode)
-    v = w.vue
-    for z in (1, .51, .27):
-        v.zoomer(z / v.zoom())
-        sens, durees = 1, []
-        for _ in range(15):
-            sens = -sens
-            debut = time.perf_counter()
-            v.deplacer(7 * sens, 5 * sens)
-            v.repaint()
-            durees.append((time.perf_counter() - debut) * 1000)
-        ms = sorted(durees)[7]
-        print(f'comparaison {mode}, zoom {z} : {ms:.1f} ms')
-        assert ms < 16, (mode, z)
 
 
 def test_menu_le_nom_ne_recouvre_pas_le_libelle(fenetre, ecrire):

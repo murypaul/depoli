@@ -13,6 +13,8 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `couleur.py` | profils ICC : matrice et courbes, lcms pour les profils à tables |
 | `orientation.py` | les huit orientations : composer, appliquer à un tableau |
 | `filtres.py` | outils d'analyse sur les couleurs et les tons : `Filtres`, statistiques figées (`Mesure`) |
+| `pipette.py` | mesure d'une zone : moyenne, écart type, L*a*b* |
+| `applications.py` | applications qui ouvrent un type de fichier (`.desktop`, `mimeapps.list`), ligne de commande |
 | `copie.py` | écrit les fichiers de l'opérateur : copie TIFF (bandes, ou tuiles et pyramide), relue puis mise en place sans écrasement |
 | `miseajour.py` | **seul module qui contacte le réseau** : dernière version, téléchargement, contrôle, installation |
 | `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement |
@@ -45,13 +47,13 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 |---|---|
 | `fenetre.py` | assemble les composants, porte les commandes, glisser-déposer |
 | `navigation.py` | images affichées, dossier parcouru, demandes aux fils |
-| `vue.py`, `dessin.py` | zone d'image : géométrie, souris, dessin ; grille et messages |
+| `vue.py`, `dessin.py` | zone d'image : géométrie, souris, dessin, copie de la vue ; grille, règle, pipette et messages |
 | `barres.py`, `flottants.py` | barres ; éléments posés sur l'image |
 | `clavier.py`, `menus.py` | raccourcis, menus |
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
-| `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur et codes des touches |
+| `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
 
 Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/icones.py`.
 
@@ -88,6 +90,14 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 - **Loupe** : un second rendu de 321 x 321 pixels au zoom 1, avec les aides du côté visé.
 - **Règle** : points au centre de pixels de l'image ; traits et étalonnages rangés par image (chemin, taille, signature), en mémoire. La résolution du fichier ne sert jamais.
 
+## Pipette, copie de la vue, « Ouvrir avec… »
+
+**Pipette.** Carré de 1, 3, 5, 11, 31 ou 101 pixels du fichier, tronqué aux bords. Il suit le pointeur ; Maj+clic le fige (le clic, la règle et le glisser gardent leur rôle). Moyenne et écart type (de population) portent sur les codes du fichier, dans sa profondeur ; l'alpha n'est pas compté. L*a*b* : chaque pixel passe en lumière linéaire par la table d'entrée de l'image, la moyenne passe par la matrice du profil (XYZ D50). Refusé pour un profil non calculable, et pour un alpha associé translucide. RTI : pas de pipette. NEF : valeurs de l'aperçu JPEG, signalées. Fichier lu par zones : seuls les segments du carré sont demandés (`ImageZones.zone`).
+
+**Copie de la vue** (`Vue.instantane`). La fenêtre est recalculée au rendu exact avec un écran sRGB, puis peinte comme à l'écran, et rognée à l'image visible. Règle, grille, pipette, zones écrêtées, loupe, rideau et côte à côte y sont ; barres, panneaux et mentions n'y sont pas. Les outils d'analyse sont recalculés en codes sRGB ; les couleurs décorrélées gardent les statistiques mesurées à l'écran. Refusée tant qu'un segment manque ou que seul l'aperçu est là. Sous X11 le contenu appartient à Dépoli : il ne survit à la fermeture qu'avec un gestionnaire de presse-papiers (Cinnamon en a un).
+
+**Ouvrir avec…** Le type vient de la base shared-mime-info, par le nom du fichier, avec les types dont il dérive. Les entrées masquées, `NoDisplay`, `Terminal=true` et Dépoli sont écartées. La ligne `Exec` est découpée ici et lancée sans interpréteur de commandes, le fichier en chemin absolu comme argument entier ; une ligne qui place le fichier à l'intérieur d'un argument est écartée. `PYTHONPATH` perd le code de Dépoli. Rien n'est écrit.
+
 ## Mouvement et arrêt
 
 Un seul mécanisme, pour les RTI et les outils d'analyse. `Vue.composer` demande un rendu `vite` tant que l'image bouge ou qu'un réglage change ; `image.source(..., vite, lourd)` peut alors rendre une source plus grossière et le dit dans `approche`. La vue redessine exactement 120 ms après l'arrêt (`REPOS`, `affiner`).
@@ -112,7 +122,7 @@ Les fils de fond ne touchent jamais un widget : ils émettent des signaux, reçu
 
 ## Règles à ne pas casser
 
-- Les fichiers ouverts ne sont jamais modifiés ; seul `copie.py` écrit à côté des images, dans un nouveau fichier. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`).
+- Les fichiers ouverts ne sont jamais modifiés ; seul `copie.py` écrit à côté des images, dans un nouveau fichier. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`). Hors de lui, seul « Ouvrir avec… » lance un programme (`bureau.lancer`).
 - Aucun accès au réseau, sauf la mise à jour demandée : seul `miseajour.py` l'importe, seule sa fenêtre importe `miseajour.py`, seul le menu « ? » ouvre cette fenêtre. Ni minuteur, ni vérification au démarrage. `tests/test_garanties.py` l'établit.
 - Le fil de l'interface ne lit jamais un segment.
 - L'origine de l'image tombe sur un pixel physique entier (`Vue.origine`) : le 1:1 est exact à toute échelle.

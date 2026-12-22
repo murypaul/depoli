@@ -176,6 +176,25 @@ class Fenetre(QWidget):
     def ouvrir_dossier(self, chemin):
         bureau.ouvrir_dossier(chemin)
 
+    def ouvrir_avec(self, chemin, ou):
+        self._montrer_menu(menus.menu_applications(self, chemin), ou)
+
+    def lancer_application(self, application, chemin):
+        if not os.path.isfile(chemin):
+            self.flottants.avis.dire(textes.INTROUVABLE)
+        elif not bureau.lancer(application, chemin):
+            self.flottants.avis.dire(textes.APPLICATION_ECHEC.format(application.nom))
+
+    def copier_vue(self):
+        """La vue dans le presse-papiers : voir Vue.instantane."""
+        image, cause = self.vue.instantane()
+        if image is not None:
+            QApplication.clipboard().setImage(image)
+            cause = textes.VUE_COPIEE.format(image.width(), image.height())
+        avis = self.flottants.avis
+        if cause and not (avis.isVisible() and avis.annuler.isVisibleTo(avis)):    # pas sur une écriture en cours
+            avis.dire(cause, bref=True)
+
     # aides d'analyse
     def basculer_negatif(self):
         self.vue.regler(negatif=not self.vue.reglages.negatif)

@@ -3,8 +3,10 @@ import ctypes
 import os
 import sys
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtCore import QMimeDatabase, QProcess, QProcessEnvironment, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
+
+from depoli import applications
 
 # Touches 1 et 0 par position : rangée des chiffres, puis pavé numérique
 if sys.platform == 'win32':
@@ -97,3 +99,50 @@ def ouvrir_adresse(adresse):
 
 def ouvrir_dossier(chemin):
     QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(os.path.abspath(chemin))))
+
+
+def applications_pour(chemin):
+    """Applications du système pour ce fichier. Le type vient de la base du bureau (shared-mime-info), par le
+    nom : le fichier n'est pas lu."""
+    base = QMimeDatabase()
+    mime = base.mimeTypeForFile(chemin, QMimeDatabase.MatchExtension)
+    if mime.isDefault():
+        return []
+    return applications.pour([mime.name(), *(t for t in mime.allAncestors() if t != 'application/octet-stream')])
+
+
+def icone_application(nom):
+    """Icône d'une application : chemin, thème d'icônes, ou /usr/share/pixmaps."""
+    if os.path.isabs(nom):
+        return QIcon(nom)
+    chemins = QIcon.themeSearchPaths()    # sans thème de bureau, Qt ne cherche pas dans les dossiers du système
+    ajouts = [c for c in (os.path.join(d, 'icons') for d in applications.dossiers_donnees()) if c not in chemins]
+    if ajouts:
+        QIcon.setThemeSearchPaths(chemins + ajouts)
+    if not QIcon.fallbackThemeName():
+        QIcon.setFallbackThemeName('hicolor')
+    icone = QIcon.fromTheme(nom)
+    if icone.isNull():
+        for extension in ('.png', '.svg', '.xpm'):
+            fichier = os.path.join('/usr/share/pixmaps', nom + extension)
+            if os.path.isfile(fichier):
+                return QIcon(fichier)
+    return icone
+
+
+def lancer(application, chemin):
+    """Lance l'application, détachée, avec le fichier ; faux si elle ne démarre pas."""
+    mots = applications.commande(application, chemin)
+    if not mots:
+        return False
+    env = QProcessEnvironment()
+    racine = os.path.dirname(os.path.dirname(os.path.realpath(applications.__file__)))
+    for cle, valeur in applications.environnement(os.environ, racine).items():
+        env.insert(cle, valeur)
+    processus = QProcess()
+    processus.setProgram(mots[0])
+    processus.setArguments(mots[1:])
+    processus.setProcessEnvironment(env)
+    processus.setWorkingDirectory(application.dossier if os.path.isdir(application.dossier)
+                                  else os.path.dirname(os.path.abspath(chemin)))
+    return processus.startDetached()

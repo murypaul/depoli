@@ -143,3 +143,10 @@ def test_compilation_et_noyau_absent(tmp_path, monkeypatch):
     monkeypatch.setattr(noyau, 'BIBLIOTHEQUE', tmp_path / 'absent.so')
     with pytest.raises(noyau.NoyauAbsent, match='python -m depoli.compiler'):
         noyau.bibliotheque()
+
+
+def test_e10_04_seul_lancement_d_application():
+    """« Ouvrir avec… » est le seul autre lancement de programme : sans interpréteur, depuis bureau.py."""
+    lancements = [source for source, arbre in sources() for n in ast.walk(arbre)
+                  if isinstance(n, ast.Attribute) and n.attr in ('startDetached', 'startCommand', 'popen', 'Popen')]
+    assert sorted(set(lancements) - {'compiler.py'}) == ['interface/bureau.py']

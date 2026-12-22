@@ -1,4 +1,6 @@
-"""Ce qui se trace par-dessus les pixels : grille, règle et message."""
+"""Ce qui se trace par-dessus les pixels : grille, règle, zone de la pipette et message."""
+import math
+
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
@@ -23,7 +25,7 @@ def grille(p, xs, ys, zone, facteur, decalage):
 
 
 def regle(p, debut, fin, texte, zone, facteur, decalage):
-    """Trait de `debut` à `fin`, en pixels physiques, et sa longueur au milieu."""
+    """Trait de `debut` à `fin`, en pixels physiques, et sa longueur au milieu ; rend le cadre de la longueur."""
     p.save()
     p.scale(1 / facteur, 1 / facteur)
     p.translate(-decalage[0], -decalage[1])
@@ -48,6 +50,24 @@ def regle(p, debut, fin, texte, zone, facteur, decalage):
         p.drawRoundedRect(boite, 5 * facteur, 5 * facteur)
         p.setPen(QColor('#ededed'))
         p.drawText(boite, Qt.AlignCenter, texte)
+    p.restore()
+    return boite if texte else None
+
+
+def zone(p, rectangle, volet, facteur, decalage):
+    """Cadre autour du carré de la pipette : un filet clair puis un filet sombre, tous deux hors du carré."""
+    p.save()
+    p.scale(1 / facteur, 1 / facteur)
+    p.translate(-decalage[0], -decalage[1])
+    p.setClipRect(volet)
+    x0, y0, x1, y1 = (math.floor(v + .5) for v in (rectangle.left(), rectangle.top(),
+                                                    rectangle.right(), rectangle.bottom()))
+    x1, y1 = max(x1, x0 + 1), max(y1, y0 + 1)    # visible même quand le carré tient dans un pixel d'écran
+    for couleur, m in ((QColor(255, 255, 255), 1), (QColor(0, 0, 0), 2)):
+        x, y, w, h = x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m
+        for bande in (QRectF(x, y, w, 1), QRectF(x, y + h - 1, w, 1), QRectF(x, y + 1, 1, h - 2),
+                      QRectF(x + w - 1, y + 1, 1, h - 2)):
+            p.fillRect(bande, couleur)
     p.restore()
 
 

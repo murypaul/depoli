@@ -1,10 +1,11 @@
 """Panneau « Analyse », posé sur l'image : outils d'analyse, règle et, en comparaison, bascule et différence."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from depoli import textes
+from depoli import pipette, textes
 from depoli.interface.vue import BASCULE, DIFFERENCE
 from depoli.interface.widgets import Curseur, bouton, discret, groupe
+from depoli.lecture import rti
 
 
 def mentions_analyse(vue):
@@ -26,6 +27,38 @@ def mentions_analyse(vue):
     if vue.mode == BASCULE and None not in vue.images and vue.dims(0) != vue.dims(1):
         mentions.append(textes.TAILLES_DIFFERENTES)
     return list(dict.fromkeys(mentions))
+
+
+def releve(vue):
+    """(texte de la mesure de la pipette, vrai si ce sont des valeurs) ; ('', False) tant que rien n'est visé."""
+    visee = vue.visee()
+    if visee is None:
+        return '', False
+    k, i, j = visee
+    image = vue.images[k]
+    if isinstance(image, rti.Rti):
+        return textes.PIPETTE_RTI, False
+    x0, y0, x1, y1 = vue.zone_visee(k, i, j)
+    valeurs = image.zone(x0, y0, x1, y1)
+    if valeurs is None:
+        return textes.LECTURE, False
+    m = pipette.mesurer(image, valeurs)
+    x, y = image.coordonnees_fichier(i, j)
+    lignes = [textes.ZONE_PLACE.format(x, y, (x1 - x0) * (y1 - y0), image.bits)]
+    noms = textes.NOMS_MESURE if len(m.moyennes) == 3 else (textes.GRIS_MESURE,)
+    lignes += [textes.CANAL_MESURE.format(nom, textes.decimal(v), textes.decimal(e))
+               for nom, v, e in zip(noms, m.moyennes, m.ecarts, strict=True)]
+    if m.lab:    # + 0.0 : pas de « -0,0 »
+        lignes.append(textes.LAB_D50.format(*(textes.decimal(round(v, 1) + 0.0) for v in m.lab)))
+    else:
+        lignes.append(textes.LAB_ALPHA if m.cause == pipette.ALPHA else textes.LAB_PROFIL)
+    if image.sans_profil and m.lab:
+        lignes.append(textes.SRGB_SUPPOSE)
+    if m.alpha:
+        lignes.append(textes.ALPHA_EXCLU)
+    if image.nef:
+        lignes.append(textes.APERCU_NEF)
+    return '\n'.join(lignes), True
 
 
 class Panneau(QWidget):
@@ -61,12 +94,24 @@ class Panneau(QWidget):
         self.v_facteur = QLabel()
         self.amplification = groupe(self.b_moins, self.v_facteur, self.b_plus)
         self.comparaison = groupe(self.b_bascule, self.b_difference)
+        self.b_pipette = bouton(textes.PIPETTE, lambda: vue.pipeter(self.b_pipette.isChecked()), coche=True)
+        self.b_petite = bouton('-', lambda: vue.tailler(-1), nom='pas_a_pas', accessible=textes.ZONE_PETITE)
+        self.b_grande = bouton('+', lambda: vue.tailler(1), nom='pas_a_pas', accessible=textes.ZONE_GRANDE)
+        self.v_cote = QLabel()
+        self.taille_zone = groupe(self.b_petite, self.v_cote, self.b_grande)
+        self.releve = QLabel()
+        self.releve.setMinimumWidth(190)    # les valeurs qui défilent ne déplacent pas le panneau
+        self.consigne = discret()
+        self.b_copier = bouton(textes.COPIER_VALEURS, lambda: QApplication.clipboard().setText(self.releve.text()),
+                               nom='plein_texte')
+        vue.sonde.connect(self.sonder)
         boite = QVBoxLayout(self)
         boite.setContentsMargins(8, 8, 8, 8)
         boite.setSpacing(4)
         for w in (self.b_decorrelees, self.b_remesurer, self.gris,
                   groupe(discret(textes.CONTRASTE_LOCAL), self.local, self.v_local, ecart=6),
                   groupe(*self.b_canaux), self.b_regle, self.saisie, self.etalonne, discret(textes.LOUPE),
+                  groupe(self.b_pipette, self.taille_zone), self.releve, self.consigne, self.b_copier,
                   self.comparaison, self.amplification):
             boite.addWidget(w)
         boite.setAlignment(Qt.AlignTop)
@@ -108,4 +153,19 @@ class Panneau(QWidget):
         self.b_difference.setChecked(v.mode == DIFFERENCE)
         self.amplification.setVisible(v.mode == DIFFERENCE)
         self.v_facteur.setText(textes.FACTEUR.format(v.facteur))
+        self.b_pipette.setChecked(a.pipette)
+        self.taille_zone.setVisible(a.pipette)
+        self.v_cote.setText(textes.ZONE_PX.format(v.cote_pipette, v.cote_pipette))
+        self.sonder()
+
+    def sonder(self):
+        """Mesure de la pipette."""
+        v = self.vue
+        active = any(v.aides[k].pipette for k in v.montres())
+        texte, valeurs = releve(v) if active else ('', False)
+        self.releve.setText(texte)
+        self.releve.setVisible(bool(texte))
+        self.consigne.setText(textes.LIBERER if any(v.figee(k) for k in v.montres()) else textes.FIGER)
+        self.consigne.setVisible(active)
+        self.b_copier.setVisible(valeurs)
         self.adjustSize()

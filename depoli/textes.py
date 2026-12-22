@@ -150,6 +150,27 @@ GRIS_SANS_EFFET = 'Image grise : sans effet'
 CONTRASTE_LOCAL = 'Contraste local'
 NOMS_CANAUX = ('Rouge', 'Vert', 'Bleu')
 LOUPE = 'Loupe : L maintenue'
+PIPETTE = 'Pipette'
+ZONE_PX = '{} × {} px'
+ZONE_PETITE, ZONE_GRANDE = 'Pipette : zone plus petite', 'Pipette : zone plus grande'
+FIGER = 'Figer : Maj+clic'
+LIBERER = 'Figée : Maj+clic pour libérer'
+ZONE_PLACE = 'x {}, y {} : {} px, {} bits'
+CANAL_MESURE = '{} {} ± {}'
+NOMS_MESURE = ('R', 'V', 'B')
+GRIS_MESURE = 'Gris'
+LAB_D50 = 'L* {}   a* {}   b* {} (D50)'
+LAB_PROFIL = 'L*a*b* : profil non calculable'
+LAB_ALPHA = 'L*a*b* : couleurs multipliées par l\'alpha'
+SRGB_SUPPOSE = 'sRGB supposé'
+ALPHA_EXCLU = 'Alpha non compté'
+PIPETTE_RTI = 'Pipette indisponible pour un RTI'
+COPIER_VALEURS = 'Copier les valeurs'
+COPIER_VUE = 'Copier la vue'
+VUE_COPIEE = 'Vue copiée : {} × {} px, sRGB'
+OUVRIR_AVEC = 'Ouvrir avec…'
+AUCUNE_APPLICATION = 'Aucune application'
+APPLICATION_ECHEC = 'Application non lancée : {}'
 REGLE = 'Règle'
 LONGUEUR = 'Longueur en mm'
 ETALONNER = 'Étalonner'
@@ -182,7 +203,7 @@ CALCULER = 'Calculer sur tout le fichier'
 ANNULER_CALCUL = 'Annuler le calcul'
 ECRETEES_NON_CALCULEES = 'Écrêtage en réduction : non calculé (Infos)'
 ECRETEES_CALCUL = 'Écrêtage en réduction : calcul {} %'
-LEGENDE_BLOCS = 'Écrêté (rouge : hautes lumières, bleu : ombres), par blocs de {} px'
+LEGENDE_BLOCS = 'Écrêté : hautes lumières en rouge, ombres en bleu, par blocs de {} px'
 HISTOGRAMME_ABSENT = 'Histogramme indisponible : mémoire'
 ECRETEES_ABSENTES = 'Zones écrêtées indisponibles en réduction : mémoire'
 FICHIER = 'Fichier'
@@ -233,6 +254,8 @@ TOUCHES = (
     ('Comparaison : bascule', 'X'),
     ('Analyse', 'A'),
     ('Loupe 1:1', 'L maintenue'),
+    ('Pipette : figer, libérer', 'Maj+clic'),
+    ('Copier la vue', 'Ctrl+C'),
     ('Infos', 'I'),
     ('Fond gris moyen, fond sombre', 'B'),
     ('Ouvrir', 'Ctrl+O'),

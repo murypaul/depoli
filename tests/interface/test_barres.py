@@ -62,7 +62,7 @@ def test_menu_desactive_sans_image(fenetre, qtbot, tmp_path):
     (tmp_path / 'x.png').write_bytes(b'rien')
     w = fenetre(tmp_path / 'x.png')
     actions = [a for a in menus.menu_image(w, QPoint()).actions() if not a.isSeparator()]
-    assert [a.isEnabled() for a in actions] == [False, False, True, False, True, True]
+    assert [a.isEnabled() for a in actions] == [False, False, True, False, False, True, True, True]
     assert 'QMenu::item:disabled' in w.styleSheet()
 
 
@@ -127,12 +127,13 @@ def test_menu(fenetre, grande):
     m = menus.menu_image(w, QPoint(10, 10))
     assert [(a.text(), a.data()) for a in m.actions() if not a.isSeparator()] == [
         ('1:1', '1'), ('Image entière', 'Ctrl+0'), ('Comparer avec…', 'C'),
-        ('Enregistrer une copie…', ''), ('Copier le chemin', ''), ('Ouvrir le dossier', '')]
-    m.actions()[7].trigger()
+        ('Copier la vue', 'Ctrl+C'), ('Enregistrer une copie…', ''), ('Ouvrir avec…', ''), ('Copier le chemin', ''),
+        ('Ouvrir le dossier', '')]
+    m.actions()[9].trigger()
     assert QApplication.clipboard().text() == str(grande)
     ouverts = []
     w.ouvrir_dossier = ouverts.append
-    menus.menu_image(w, QPoint()).actions()[8].trigger()
+    menus.menu_image(w, QPoint()).actions()[10].trigger()
     assert ouverts == [str(grande)]
 
 

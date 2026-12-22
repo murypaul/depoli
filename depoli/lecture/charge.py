@@ -99,6 +99,10 @@ class Charge:
         decalage = self.bits_tableau - self.bits
         return [int(v) >> decalage for v in self.valeurs[j, i]]
 
+    def zone(self, x0, y0, x1, y1):
+        """Valeurs (h, w, canaux) de la zone affichée, telles qu'en mémoire ; None tant qu'elles ne sont pas lues."""
+        return None if self.apercu else self.valeurs[y0:y1, x0:x1]
+
     def source(self, a, largeur, hauteur, marquer=False, vite=False, lourd=False):
         """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image.
 

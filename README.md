@@ -23,6 +23,9 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 - Loupe à 100 % sous le pointeur, L maintenue.
 - Règle en pixels du fichier, ou en mm après étalonnage sur une longueur connue.
 - En comparaison : bascule au même endroit et différence amplifiée.
+- Pipette sur une zone de 1 à 101 pixels du fichier : moyenne et écart type par canal, L*a*b* (D50) de la moyenne.
+- Copie de la vue dans le presse-papiers, aides comprises, en sRGB.
+- « Ouvrir avec… » au clic droit : l'original est transmis à une application du système.
 
 L'image affichée, réglages compris, peut s'enregistrer dans un nouveau fichier TIFF.
 
@@ -65,6 +68,8 @@ Les versions précédentes restent sur le disque. L'installateur les liste.
 | Comparer | C |
 | Analyse | A |
 | Loupe | L maintenue |
+| Pipette : figer, libérer | Maj+clic |
+| Copier la vue | Ctrl+C |
 | Infos | I |
 | Raccourcis (liste complète) | F1 |
 

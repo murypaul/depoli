@@ -1,7 +1,8 @@
 """La zone d'image : géométrie en pixels physiques, souris, dessin.
 
 Une ou deux images (`images`, côtés 0 et 1) partagent zoom et position. Chaque côté a ses aides (`aides`) :
-orientation, tons, lumière, grille, zones écrêtées, outils d'analyse ; liées (`lie`), un réglage va aux deux.
+orientation, tons, lumière, grille, zones écrêtées, outils d'analyse, règle, pipette ; liées (`lie`), un réglage
+va aux deux.
 Chaque côté a son volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est
 calculée. En bascule et en différence, les deux volets sont la vue entière.
 
@@ -13,11 +14,11 @@ suivie ensemble. Tourner un seul côté ne la change donc pas."""
 import math
 from dataclasses import dataclass, replace
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QColorSpace, QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
-from depoli import rendu, textes
+from depoli import pipette, rendu, textes
 from depoli.filtres import AUCUN, Filtres, Mesure
 from depoli.interface import dessin
 from depoli.lecture import rti, zones
@@ -54,6 +55,7 @@ class Aides:
     rangees: int = 4
     filtres: Filtres = AUCUN
     regle: bool = False
+    pipette: bool = False
 
     def sans_reglage(self):
         """La grille et les zones écrêtées restent."""
@@ -71,6 +73,7 @@ class Vue(QWidget):
     actif_change = Signal()         # l'autre côté devient actif
     lecture_change = Signal()       # une zone attend son segment, ou ne l'attend plus
     mesure = Signal()               # les statistiques des couleurs décorrélées sont mesurées
+    sonde = Signal()                # la pipette vise un autre pixel
     lecteur = None                  # lit les segments des images montrées par zones
     # ce que montrent les commandes
     pose, miroirs, reglages = map(_du_cote_actif, ('pose', 'miroirs', 'reglages'))
@@ -100,6 +103,8 @@ class Vue(QWidget):
         self.facteur = 8                      # amplification de la différence
         self._avant = COTE                    # disposition à retrouver après la bascule ou la différence
         self.loupe = False
+        self.cote_pipette = 5
+        self.figees, self._suivie = {}, None    # pipette : pixel figé par image ; (côté, image, pixel) suivi
         self._frac = (0.0, 0.0)    # décalage du widget par rapport à la grille physique
         self._tampon = self._cle = None
         self.pointeur = None
@@ -499,6 +504,7 @@ class Vue(QWidget):
         for c in self.vises():
             if self.images[c] is not None:
                 self.traits.pop(self._cle_image(c), None)
+                self.figees.pop(self._cle_image(c), None)
             self.aides[c] = self.aides[c].sans_reglage()
         if self.mode in SUPERPOSES:
             self.mode = self._avant
@@ -651,6 +657,7 @@ class Vue(QWidget):
     def actualiser(self):
         """Tout redessiner après un changement d'état."""
         self._tampon, self._exact = None, False
+        self._suivre()
         self.update()
         self.change.emit()
         self._signaler()
@@ -687,19 +694,8 @@ class Vue(QWidget):
         if self._tampon is None or self._cle != cle:
             if self._cle != cle:    # un mouvement après le repos redevient approchable
                 self._exact = False
-            self._cle, self._tampon = cle, [None] * len(self.cotes())
-            approche = False
-            # le côté actif d'abord : liés, c'est sur lui que se mesurent les couleurs décorrélées
-            for k in sorted(self.montres(), key=lambda c: c != self.actif):
-                image, (_, _, s0, s1), a = self.montree(k), self.volet(k), self.aides[k]
-                if self.mode == DIFFERENCE:
-                    if None not in self.images and not self.refus_difference():
-                        self._tampon[k], reduit = self._differer(s1 - s0, H + 1, self.affine, not self._exact)
-                        approche |= reduit
-                elif image is not None:
-                    self._tampon[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond,
-                                                   a.reglages, a.ecretage, a.filtres, not self._exact)
-                approche |= getattr(image, 'approche', False)
+            self._cle = cle
+            self._tampon, approche = self._calculer(vite=not self._exact)
             if approche:
                 self._repos.start()
             else:
@@ -715,6 +711,22 @@ class Vue(QWidget):
                 QTimer.singleShot(0, self.mesure.emit)    # hors du dessin
         return self._tampon
 
+    def _calculer(self, vite):
+        """(tampons des côtés, vrai si l'un est approché)."""
+        H, tampons, approche = self.taille()[1], [None] * len(self.cotes()), False
+        # le côté actif d'abord : liés, c'est sur lui que se mesurent les couleurs décorrélées
+        for k in sorted(self.montres(), key=lambda c: c != self.actif):
+            image, (_, _, s0, s1), a = self.montree(k), self.volet(k), self.aides[k]
+            if self.mode == DIFFERENCE:
+                if None not in self.images and not self.refus_difference():
+                    tampons[k], reduit = self._differer(s1 - s0, H + 1, self.affine, vite)
+                    approche |= reduit
+            elif image is not None:
+                tampons[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond,
+                                          a.reglages, a.ecretage, a.filtres, vite)
+            approche |= getattr(image, 'approche', False)
+        return tampons, approche
+
     def rect_cote(self, k):
         """Bande du côté `k`, en pixels logiques."""
         d = self.devicePixelRatioF()
@@ -724,10 +736,15 @@ class Vue(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         t = p.deviceTransform()
-        d = self.devicePixelRatioF()
         self._frac = (t.dx() - math.floor(t.dx() + .5), t.dy() - math.floor(t.dy() + .5))
+        self._peindre(p, self.composer(), self._frac)
+
+    def _peindre(self, p, tampons, frac):
+        """frac : décalage de la surface peinte par rapport à la grille physique. Rend les rectangles, en pixels
+        physiques, de ce qui peut dépasser de l'image (longueur de la règle, loupe)."""
+        d = self.devicePixelRatioF()
         fond = QColor(self.fond, self.fond, self.fond)
-        tampons = self.composer()
+        depasse = []
         for k in self.montres():
             tampon = tampons[k]
             if tampon is None:
@@ -740,9 +757,9 @@ class Vue(QWidget):
             h, w = tampon.shape
             image = QImage(tampon.data, w, h, 4 * w, QImage.Format_RGB32)
             image.setDevicePixelRatio(d)
-            p.drawImage(QPointF((self.volet(k)[2] - self._frac[0]) / d, -self._frac[1] / d), image)
+            p.drawImage(QPointF((self.volet(k)[2] - frac[0]) / d, -frac[1] / d), image)
         if self.mode == COTE:
-            x = (self.coupe() - 1 - self._frac[0]) / d
+            x = (self.coupe() - 1 - frac[0]) / d
             p.fillRect(QRectF(x, 0, 2 / d, self.height()), QColor(TRAIT))
         for k in self.montres():
             if self.images[k] is None:
@@ -750,14 +767,25 @@ class Vue(QWidget):
             _, _, s0, s1 = self.volet(k)
             zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
             if self.aides[k].grille:
-                dessin.grille(p, *self.lignes_grille(k), zone, d, self._frac)
-            self._dessiner_regle(p, k, zone)
-        self._dessiner_loupe(p)
+                dessin.grille(p, *self.lignes_grille(k), zone, d, frac)
+            self._dessiner_pipette(p, k, zone, frac)
+            depasse.append(self._dessiner_regle(p, k, zone, frac))
+        depasse.append(self._dessiner_loupe(p, frac))
+        return [r for r in depasse if r is not None]
 
-    def _dessiner_regle(self, p, k, zone):
+    def _dessiner_pipette(self, p, k, zone, frac):
+        visee = self.visee()
+        if visee is None or visee[0] != k:
+            return
+        x0, y0, x1, y1 = self.zone_visee(*visee)
+        (a, b), (c, e) = self._place((x0, y0), k), self._place((x1, y1), k)
+        rectangle = QRectF(QPointF(min(a, c), min(b, e)), QPointF(max(a, c), max(b, e)))
+        dessin.zone(p, rectangle, zone, self.devicePixelRatioF(), frac)
+
+    def _dessiner_regle(self, p, k, zone, frac):
         points = self.points(k)
         if not points:
-            return
+            return None
         places = [self._place(point, k) for point in points]
         fin = places[-1]
         longueur = math.dist(points[0], points[-1])
@@ -767,25 +795,141 @@ class Vue(QWidget):
             vise = math.floor(X) + .5, math.floor(Y) + .5
             fin, longueur = self._place(vise, k), math.dist(points[0], vise)
         texte = textes.longueur(longueur, self.etalonnage(k)) if longueur else ''
-        dessin.regle(p, places[0], fin, texte, zone, self.devicePixelRatioF(), self._frac)
+        return dessin.regle(p, places[0], fin, texte, zone, self.devicePixelRatioF(), frac)
 
-    def _dessiner_loupe(self, p):
+    def _dessiner_loupe(self, p, frac):
         loupe = self.composer_loupe()
         if loupe is None:
-            return
+            return None
         tampon, attente = loupe
         d = self.devicePixelRatioF()
         bx, by = self.pixel_ecran(self.pointeur)
         x, y = bx - COTE_LOUPE // 2, by - COTE_LOUPE // 2
         image = QImage(tampon.data, COTE_LOUPE, COTE_LOUPE, 4 * COTE_LOUPE, QImage.Format_RGB32)
         image.setDevicePixelRatio(d)
-        place = QPointF((x - self._frac[0]) / d, (y - self._frac[1]) / d)
+        place = QPointF((x - frac[0]) / d, (y - frac[1]) / d)
         p.drawImage(place, image)
         bord = QRectF(place.x(), place.y(), COTE_LOUPE / d, COTE_LOUPE / d)
         p.setPen(QColor('#d0d0d0'))
         p.drawRect(bord.adjusted(-1, -1, 0, 0))
         if attente:
             dessin.dire(p, textes.LECTURE, bord.toRect())
+        return QRectF(x - 1, y - 1, COTE_LOUPE + 2, COTE_LOUPE + 2)
+
+    # copie de la vue
+    def instantane(self):
+        """(QImage, '') de la partie visible des images avec leurs aides, à la définition de l'écran, en sRGB et
+        au rendu exact ; (None, cause) quand il n'y a rien à copier ou pas encore. Rien de l'interface."""
+        if all(self.images[k] is None for k in self.montres()) or self.refus_difference():
+            return None, ''
+        if any(getattr(self.images[k], 'apercu', None) for k in self.montres()):
+            return None, textes.COPIE_ATTENDRE
+        self.composer()    # ce qui se mesure sur l'écran l'est avant de changer d'espace
+        L, H = self.taille()
+        d = self.devicePixelRatioF()
+        ecran, etats = self.ecran, [getattr(i, 'etat', None) for i in self.images]
+        self.ecran = rendu.Ecran()    # sans profil : sRGB
+        try:
+            tampons = self._calculer(vite=False)[0]
+            if any(getattr(self.images[k], 'etat', (False,))[0] for k in self.montres() if self.images[k] is not None):
+                return None, textes.COPIE_ATTENDRE
+            image = QImage(L, H, QImage.Format_RGB32)
+            image.setDevicePixelRatio(d)
+            image.fill(QColor(self.fond, self.fond, self.fond))
+            p = QPainter(image)
+            p.setFont(self.font())
+            depasse = self._peindre(p, tampons, (0.0, 0.0))
+            p.end()
+        finally:
+            self.ecran = ecran
+            for i, etat in zip(self.images, etats, strict=True):
+                if etat is not None:
+                    i.etat = etat
+        cadre = QRect()
+        for k in self.montres():
+            if self.images[k] is None:
+                continue
+            (ox, oy), z, (w, h) = self.origine(k), self.zoom(k), self.dims(k)
+            _, _, s0, s1 = self.volet(k)    # pixels dont le centre tombe dans l'image, comme le noyau
+            dedans = QRect(ox, oy, math.ceil(w * z - .5), math.ceil(h * z - .5))
+            cadre |= dedans & QRect(s0, 0, s1 - s0, H)
+        for r in depasse:
+            cadre |= r.toAlignedRect()
+        copie = image.copy(cadre & QRect(0, 0, L, H))
+        copie.setDevicePixelRatio(1)
+        copie.setColorSpace(QColorSpace(QColorSpace.SRgb))
+        return copie, ''
+
+    # pipette
+    def pipeter(self, active):
+        for c in self.vises():
+            if not active and self.images[c] is not None:
+                self.figees.pop(self._cle_image(c), None)
+            self.aides[c] = replace(self.aides[c], pipette=active)
+        self._suivre()
+        self.update()
+        self.change.emit()
+
+    def tailler(self, sens):
+        """Côté suivant ou précédent de la zone de la pipette."""
+        i = pipette.COTES.index(self.cote_pipette) + sens
+        self.cote_pipette = pipette.COTES[min(max(i, 0), len(pipette.COTES) - 1)]
+        self.update()
+        self.change.emit()
+
+    def zone_visee(self, k, i, j):
+        return pipette.zone(i, j, self.cote_pipette, self.images[k].largeur, self.images[k].hauteur)
+
+    def figee(self, k):
+        """Pixel figé de l'image du côté `k`, si la pipette y est ; None sinon."""
+        if self.images[k] is None or not self.aides[k].pipette:
+            return None
+        return self.figees.get(self._cle_image(k))
+
+    def visee(self):
+        """(côté, i, j) du pixel mesuré : le pixel figé, sinon le dernier survolé ; None sans pipette."""
+        for k in sorted(self.montres(), key=lambda c: c != self.actif):
+            if self.figee(k) is not None:
+                return (k, *self.figee(k))
+        if self._suivie is None:
+            return None
+        k, cle, pixel = self._suivie
+        if k not in self.montres() or self.images[k] is None or not self.aides[k].pipette or self._cle_image(k) != cle:
+            return None
+        return (k, *pixel)
+
+    def _suivre(self):
+        """La pipette non figée suit le pointeur ; hors de l'image, le dernier pixel reste."""
+        if self.pointeur is None:
+            return
+        k, pixel = self.cote_sous(self.pointeur), self.pixel_sous(self.pointeur)
+        if pixel is None or not self.aides[k].pipette:
+            return
+        suivie = k, self._cle_image(k), pixel
+        if suivie != self._suivie:
+            self._suivie = suivie
+            if all(self.figee(c) is None for c in self.montres()):
+                self.update()
+                self.sonde.emit()
+
+    def figer(self, pos, k):
+        """Maj + clic : fige la zone sur le pixel visé ; dans la zone figée, la libère."""
+        pixel = self.pixel_sous(pos)
+        if pixel is None:
+            return
+        figee = self.figee(k)
+        if figee is not None:
+            x0, y0, x1, y1 = self.zone_visee(k, *figee)
+            if x0 <= pixel[0] < x1 and y0 <= pixel[1] < y1:
+                del self.figees[self._cle_image(k)]
+                pixel = None
+        for c in (0, 1):    # une seule zone figée parmi les images montrées
+            if self.images[c] is not None:
+                self.figees.pop(self._cle_image(c), None)
+        if pixel is not None:
+            self.figees[self._cle_image(k)] = pixel
+        self.update()
+        self.sonde.emit()
 
     def lignes_grille(self, k=None):
         """Abscisses et ordonnées des traits, en pixels physiques du tampon ; bords compris."""
@@ -826,6 +970,7 @@ class Vue(QWidget):
                 return
         if self.loupe or len(self.points(self.cote_sous(e.position()))) == 1:
             self.update()
+        self._suivre()
         self._signaler()
 
     def _viser(self, pos):
@@ -848,7 +993,9 @@ class Vue(QWidget):
         if not self._glisse:
             self.pointeur = e.position()
             k = self.cote_sous(e.position())
-            if self.aides[k].regle and self.images[k] is not None:    # avec la règle, un clic pose un point
+            if e.modifiers() & Qt.ShiftModifier and self.aides[k].pipette and self.images[k] is not None:
+                self.figer(e.position(), k)
+            elif self.aides[k].regle and self.images[k] is not None:    # avec la règle, un clic pose un point
                 self.poser_point(e.position(), k)
             else:
                 self.basculer(e.position())
