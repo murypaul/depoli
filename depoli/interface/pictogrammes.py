@@ -20,6 +20,7 @@ TRACES = {
     'cadenas': ('M5 9V6a5 5 0 0 1 9.6-2M3 9h14v9H3z',    # ouvert, puis fermé (bouton enfoncé)
                 'M5 9V6a5 5 0 0 1 10 0v3M3 9h14v9H3z'),
     'comparer': 'M2 3h16v14H2zM10 3v14',
+    'rideau_horizontal': 'M2 3h16v14H2zM2 10h16',
     'infos': 'M10 9v5M10 6v.1M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
 }
 CLAIR, SOMBRE = '#ededed', '#1a1a1a'    # sombre : sur le fond clair d'un bouton enfoncé

@@ -3,7 +3,7 @@
 Une ou deux images (`images`, côtés 0 et 1) partagent zoom et position. Chaque côté a ses aides (`aides`) :
 orientation, tons, lumière, grille, zones écrêtées, outils d'analyse, règle, pipette ; liées (`lie`), un réglage
 va aux deux.
-Chaque côté a son volet : le rectangle où l'image est centrée, et la bande de colonnes du tampon où elle est
+Chaque côté a son volet : le rectangle où l'image est centrée, et la bande de colonnes et de rangées où elle est
 calculée. En bascule et en différence, les deux volets sont la vue entière.
 
 Les traits de la règle et les étalonnages sont rangés par image, en mémoire seulement, en pixels de l'image.
@@ -85,7 +85,8 @@ class Vue(QWidget):
         super().__init__()
         self.images, self.messages = [None, None], ['', '']
         self.hors = [None, None]    # image qui ne s'affiche pas mais peut s'enregistrer
-        self.actif, self.mode, self.coupure = 0, '', .5    # coupure : place du rideau, en part de la largeur
+        self.actif, self.mode, self.coupure = 0, '', .5    # coupure : place du rideau, en part de la vue
+        self.horizontal = False    # sens de la ligne du rideau
         self.ecran = rendu.Ecran()
         self.fond = FOND_MOYEN
         self.ajuste = True
@@ -208,24 +209,36 @@ class Vue(QWidget):
         return math.floor(self.width() * d + .5), math.floor(self.height() * d + .5)
 
     def coupe(self):
-        """Colonne qui sépare les deux côtés."""
-        L = self.taille()[0]
-        return L >> 1 if self.mode == COTE else math.floor(L * self.coupure + .5)
+        """Colonne qui sépare les deux côtés ; rangée quand le rideau est couché."""
+        L, H = self.taille()
+        return L >> 1 if self.mode == COTE else math.floor((H if self.couche else L) * self.coupure + .5)
+
+    @property
+    def couche(self):
+        """Rideau à ligne horizontale : le côté 0 en haut, le côté 1 en bas."""
+        return self.mode == RIDEAU and self.horizontal
 
     def volet(self, k):
         """(x, largeur) du volet où l'image est centrée ; colonnes [s0, s1) du tampon qu'elle occupe."""
         L = self.taille()[0]
-        if not self.mode or self.mode in SUPERPOSES:
+        if not self.mode or self.mode in SUPERPOSES or self.couche:
             return 0, L, 0, L + 1    # une colonne de plus couvre les arrondis
         m = self.coupe()
         if self.mode == RIDEAU:
             return (0, L, 0, m) if k == 0 else (0, L, m, L + 1)
         return (0, m - 1, 0, m - 1) if k == 0 else (m + 1, L - m - 1, m + 1, L + 1)
 
+    def bande(self, k):
+        """Rangées [r0, r1) du tampon qu'occupe le côté `k`."""
+        H = self.taille()[1]
+        if not self.couche:
+            return 0, H + 1    # une rangée de plus couvre les arrondis
+        return (0, self.coupe()) if k == 0 else (self.coupe(), H + 1)
+
     def cote_sous(self, pos):
         if self.mode in SUPERPOSES:
             return self.actif
-        return int(bool(self.mode) and self.pixel_ecran(pos)[0] >= self.coupe())
+        return int(bool(self.mode) and self.pixel_ecran(pos)[1 if self.couche else 0] >= self.coupe())
 
     def dims(self, k=None):
         """Taille de l'image telle qu'affichée, quarts de tour compris."""
@@ -268,7 +281,7 @@ class Vue(QWidget):
         """Bande du côté `k` vers son image : X = a0 x + a1 y + a2, Y = a3 x + a4 y + a5."""
         k = self.ref if k is None else k
         ox, oy = self.origine(k)
-        return self._affine(k, self.zoom(k), ox - self.volet(k)[2], oy)
+        return self._affine(k, self.zoom(k), ox - self.volet(k)[2], oy - self.bande(k)[0])
 
     def _affine(self, k, z, ox, oy):
         """Tampon vers image au zoom `z`, le coin de l'image tournée tombant en (ox, oy)."""
@@ -296,7 +309,7 @@ class Vue(QWidget):
         """Point de l'image au centre du pixel d'écran visé. Même calcul que le noyau."""
         k = self.cote_sous(pos) if k is None else k
         bx, by = self.pixel_ecran(pos)
-        bx -= self.volet(k)[2]
+        bx, by = bx - self.volet(k)[2], by - self.bande(k)[0]
         a = self.affine(k)
         return a[0] * (bx + .5) + a[1] * (by + .5) + a[2], a[3] * (bx + .5) + a[4] * (by + .5) + a[5]
 
@@ -385,6 +398,11 @@ class Vue(QWidget):
             return ''
         (w, h), (W, H) = self.dims(0), self.dims(1)
         return '' if (w, h) == (W, H) else textes.DIFF_TAILLES.format(w, h, W, H)
+
+    def coucher(self, horizontal):
+        """Rideau : ligne horizontale ou verticale, à la même place relative."""
+        self.horizontal = horizontal
+        self.actualiser()
 
     def tirer(self, coupure):
         self.coupure = min(max(coupure, COUPE_MINI), 1 - COUPE_MINI)
@@ -670,13 +688,13 @@ class Vue(QWidget):
         if p is None or self.refus_difference():
             return None
         k = self.cote_sous(pos)
-        image, s0 = self.images[k], self.volet(k)[2]
+        image = self.images[k]
         valeurs = self.montree(k).valeur(*p)
         if valeurs is None:    # pas encore lu : aucune valeur approchée
             return None
         calcule = isinstance(image, rti.Rti)
         bx, by = self.pixel_ecran(pos)
-        bx -= s0
+        bx, by = bx - self.volet(k)[2], by - self.bande(k)[0]
         tampon = self.composer()[k]
         if tampon is None or not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
@@ -689,9 +707,8 @@ class Vue(QWidget):
 
     # dessin
     def composer(self):
-        """Un tampon par côté (None sans image) : chaque colonne de la fenêtre n'est calculée qu'une fois."""
-        H = self.taille()[1]
-        cle = H, tuple(self.volet(k) for k in self.cotes())
+        """Un tampon par côté (None sans image) : chaque pixel de la fenêtre n'est calculé qu'une fois."""
+        cle = tuple((self.volet(k), self.bande(k)) for k in self.cotes())
         if self._tampon is None or self._cle != cle:
             if self._cle != cle:    # un mouvement après le repos redevient approchable
                 self._exact = False
@@ -714,16 +731,16 @@ class Vue(QWidget):
 
     def _calculer(self, vite):
         """(tampons des côtés, vrai si l'un est approché)."""
-        H, tampons, approche = self.taille()[1], [None] * len(self.cotes()), False
+        tampons, approche = [None] * len(self.cotes()), False
         # le côté actif d'abord : liés, c'est sur lui que se mesurent les couleurs décorrélées
         for k in sorted(self.montres(), key=lambda c: c != self.actif):
-            image, (_, _, s0, s1), a = self.montree(k), self.volet(k), self.aides[k]
+            image, (_, _, s0, s1), (r0, r1), a = self.montree(k), self.volet(k), self.bande(k), self.aides[k]
             if self.mode == DIFFERENCE:
                 if None not in self.images and not self.refus_difference():
-                    tampons[k], reduit = self._differer(s1 - s0, H + 1, self.affine, vite)
+                    tampons[k], reduit = self._differer(s1 - s0, r1 - r0, self.affine, vite)
                     approche |= reduit
             elif image is not None:
-                tampons[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, H + 1, self.fond,
+                tampons[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, r1 - r0, self.fond,
                                           a.reglages, a.ecretage, a.filtres, vite)
             approche |= getattr(image, 'approche', False)
         return tampons, approche
@@ -731,8 +748,10 @@ class Vue(QWidget):
     def rect_cote(self, k):
         """Bande du côté `k`, en pixels logiques."""
         d = self.devicePixelRatioF()
-        _, _, s0, s1 = self.volet(k)
-        return QRectF((s0 - self._frac[0]) / d, 0, (s1 - s0) / d, self.height())
+        (_, _, s0, s1), (r0, r1) = self.volet(k), self.bande(k)
+        haut = (r0 - self._frac[1]) / d if r0 else 0.0
+        bas = (r1 - self._frac[1]) / d if r1 <= self.taille()[1] else self.height()
+        return QRectF((s0 - self._frac[0]) / d, haut, (s1 - s0) / d, bas - haut)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -758,15 +777,15 @@ class Vue(QWidget):
             h, w = tampon.shape
             image = QImage(tampon.data, w, h, 4 * w, QImage.Format_RGB32)
             image.setDevicePixelRatio(d)
-            p.drawImage(QPointF((self.volet(k)[2] - frac[0]) / d, -frac[1] / d), image)
+            p.drawImage(QPointF((self.volet(k)[2] - frac[0]) / d, (self.bande(k)[0] - frac[1]) / d), image)
         if self.mode == COTE:
             x = (self.coupe() - 1 - frac[0]) / d
             p.fillRect(QRectF(x, 0, 2 / d, self.height()), QColor(TRAIT))
         for k in self.montres():
             if self.images[k] is None:
                 continue
-            _, _, s0, s1 = self.volet(k)
-            zone = QRectF(s0, 0, s1 - s0, self.taille()[1] + 1)
+            (_, _, s0, s1), (r0, r1) = self.volet(k), self.bande(k)
+            zone = QRectF(s0, r0, s1 - s0, r1 - r0)
             if self.aides[k].grille:
                 dessin.grille(p, *self.lignes_grille(k), zone, d, frac)
             self._dessiner_pipette(p, k, zone, frac)
@@ -851,9 +870,10 @@ class Vue(QWidget):
             if self.images[k] is None:
                 continue
             (ox, oy), z, (w, h) = self.origine(k), self.zoom(k), self.dims(k)
-            _, _, s0, s1 = self.volet(k)    # pixels dont le centre tombe dans l'image, comme le noyau
+            (_, _, s0, s1), (r0, r1) = self.volet(k), self.bande(k)
+            # pixels dont le centre tombe dans l'image, comme le noyau
             dedans = QRect(ox, oy, math.ceil(w * z - .5), math.ceil(h * z - .5))
-            cadre |= dedans & QRect(s0, 0, s1 - s0, H)
+            cadre |= dedans & QRect(s0, r0, s1 - s0, r1 - r0)
         for r in depasse:
             cadre |= r.toAlignedRect()
         copie = image.copy(cadre & QRect(0, 0, L, H))

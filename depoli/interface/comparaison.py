@@ -43,29 +43,36 @@ class Etiquette(QWidget):
 class Rideau(QWidget):
     """Ligne de partage : se tire à la souris, ou aux flèches quand elle a le clavier."""
 
-    tire = Signal(float)    # place voulue, en part de la largeur de la vue
+    tire = Signal(float)    # place voulue, en part de la largeur de la vue, ou de sa hauteur
     LARGEUR, PAS = 22, .02
+    POIGNEE = 34, 90    # du haut, ou de la gauche : à côté de la flèche « Précédente »
 
     def __init__(self, vue):
         super().__init__(vue)
         self.vue = vue
-        self.setCursor(Qt.SizeHorCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAttribute(Qt.WA_NoMousePropagation)
         self.setAccessibleName(textes.RIDEAU)
         self.hide()
 
-    def placer(self, x):
-        """`x` : abscisse de la ligne dans la vue, en pixels logiques."""
-        self.setGeometry(round(x - self.LARGEUR / 2), 0, self.LARGEUR, self.vue.height())
+    def placer(self, coin):
+        """`coin` : coin haut gauche du second côté dans la vue, en pixels logiques."""
+        if self.vue.couche:
+            self.setGeometry(0, round(coin.y() - self.LARGEUR / 2), self.vue.width(), self.LARGEUR)
+        else:
+            self.setGeometry(round(coin.x() - self.LARGEUR / 2), 0, self.LARGEUR, self.vue.height())
+        self.setCursor(Qt.SizeVerCursor if self.vue.couche else Qt.SizeHorCursor)
         self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        milieu, haut = self.width() / 2, 34    # poignée en haut : le point visé au 1:1 est au centre
-        p.fillRect(QRectF(milieu - 1, 0, 2, self.height()), QColor('#ededed'))
+        milieu, haut = self.LARGEUR / 2, self.POIGNEE[self.vue.couche]    # au bord : le point visé au 1:1 est au centre
+        if self.vue.couche:    # même dessin, couché
+            p.translate(0, self.LARGEUR)
+            p.rotate(-90)
+        p.fillRect(QRectF(milieu - 1, 0, 2, max(self.width(), self.height())), QColor('#ededed'))
         p.setBrush(QColor('#ededed'))
         p.drawRoundedRect(QRectF(milieu - 7, haut - 18, 14, 36), 7, 7)
         if self.hasFocus():
@@ -77,10 +84,12 @@ class Rideau(QWidget):
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.LeftButton:
-            self.tire.emit(self.vue.mapFromGlobal(e.globalPosition()).x() / self.vue.width())
+            pos = self.vue.mapFromGlobal(e.globalPosition())
+            self.tire.emit(pos.y() / self.vue.height() if self.vue.couche else pos.x() / self.vue.width())
 
     def keyPressEvent(self, e):
-        sens = {Qt.Key_Left: -1, Qt.Key_Right: 1}.get(e.key())
+        touches = (Qt.Key_Up, Qt.Key_Down) if self.vue.couche else (Qt.Key_Left, Qt.Key_Right)
+        sens = dict(zip(touches, (-1, 1), strict=True)).get(e.key())
         if sens is None:
             super().keyPressEvent(e)
         else:

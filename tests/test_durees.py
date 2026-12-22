@@ -227,14 +227,15 @@ def test_duree_de_la_loupe(fenetre, gros):
     assert ms < 16
 
 
-@pytest.mark.parametrize('mode', [COTE, RIDEAU])
-def test_duree_en_comparaison(fenetre, qtbot, ecrire, mode):
+@pytest.mark.parametrize(('mode', 'horizontal'), [(COTE, False), (RIDEAU, False), (RIDEAU, True)])
+def test_duree_en_comparaison(fenetre, qtbot, ecrire, mode, horizontal):
     w = fenetre(ecrire('n/a.tif', fabrique.hasard(2000, 3000, 3, np.uint16), compression=None),
                 taille=(1920, 1080))
     w.comparer(str(ecrire('n/b.tif', fabrique.hasard(2400, 3200, 3, np.uint16, graine=3), compression=None)))
     attendre(qtbot, w)
     w.disposer(mode)
     v = w.vue
+    v.coucher(horizontal)
     for z in (1, .51, .27):
         v.zoomer(z / v.zoom())
         sens, durees = 1, []

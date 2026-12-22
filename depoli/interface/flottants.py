@@ -119,7 +119,7 @@ class Flottants(QObject):
         self.pas.adjustSize()
         self.b_rapide.adjustSize()
         cote = v.rect_cote(v.actif) if v.mode else v.rect()
-        self.b_rapide.move(round(cote.x() + (cote.width() - self.b_rapide.width()) / 2), v.height() // 2 + 62)
+        self.b_rapide.move(round(cote.x() + (cote.width() - self.b_rapide.width()) / 2), round(cote.center().y()) + 62)
         self.lampe.adjustSize()
         self.lampe.move(v.width() - self.lampe.width() - 12, 12)
         self.analyse.adjustSize()
@@ -137,13 +137,18 @@ class Flottants(QObject):
             if not v.mode or chemin is None:
                 continue
             e.dire(nom(chemin), k == v.actif, int(v.width() * .46))
-            x = 12 if k == 0 else v.width() - e.width() - 12
-            e.move(x, v.height() - e.height() - 12)
+            if v.couche:    # au milieu, en haut et en bas
+                e.move((v.width() - e.width()) // 2, 12 if k == 0 else v.height() - e.height() - 12)
+                for w in (self.puce, self.avis):
+                    if k == 0 and w.isVisibleTo(v) and w.geometry().intersects(e.geometry()):
+                        e.move(e.x(), w.y() + w.height() + 8)
+            else:
+                e.move(12 if k == 0 else v.width() - e.width() - 12, v.height() - e.height() - 12)
             if self.pas.geometry().intersects(e.geometry()):
                 self.pas.move(self.pas.x(), e.y() - self.pas.height() - 8)
         self.rideau.setVisible(v.mode == RIDEAU)
         if v.mode == RIDEAU:
-            self.rideau.placer(v.rect_cote(1).left())
+            self.rideau.placer(v.rect_cote(1).topLeft())
             self.rideau.raise_()
 
     def eventFilter(self, objet, e):

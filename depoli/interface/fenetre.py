@@ -146,6 +146,10 @@ class Fenetre(QWidget):
         self.vue.disposer(mode)
         self._etat_outils()
 
+    def coucher_rideau(self):
+        self.vue.coucher(not self.vue.horizontal)
+        self._etat_outils()
+
     def ouvrir_choix(self, ou):
         self._montrer_menu(menus.menu_choix(self), ou)
 
@@ -256,7 +260,7 @@ class Fenetre(QWidget):
         self.bas.montrer(v, self.navigation.garder, self.flottants.analyse_ouverte)
         self.haut.b_infos.setChecked(self.infos_ouvertes)
         self.infos.ecretees.setChecked(v.ecretage)
-        self.haut.montrer(v.mode, v.lie)
+        self.haut.montrer(v.mode, v.lie, v.horizontal)
         self.flottants.montrer(self.en_plein_ecran())
         self.etat.diriger(v)
         self.flottants.placer()

@@ -81,6 +81,9 @@ def test_e10_03_comparaison(fenetre, qtbot, ecrire, mode):
         coupe = v.coupe() - ox0
         assert copie.shape == a.shape and oy0 >= 0
         assert np.array_equal(copie[:, :coupe], a[:, :coupe]) and np.array_equal(copie[:, coupe:], b[:, coupe:])
+        v.coucher(True)
+        copie, coupe = copier(w), v.coupe() - oy0
+        assert np.array_equal(copie[:coupe], a[:coupe]) and np.array_equal(copie[coupe:], b[coupe:])
 
 
 def test_e10_03_aides_comprises(fenetre, qtbot, ecrire):

@@ -2,7 +2,7 @@
 import math
 
 from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
 
 from depoli import textes
@@ -50,7 +50,6 @@ class Disque(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
         milieu = self.COTE / 2
         r = milieu - 7
         centre = QPointF(milieu, milieu)
@@ -61,16 +60,13 @@ class Disque(QWidget):
         p.setPen(Qt.NoPen)
         p.setBrush(lueur)
         p.drawEllipse(centre, r, r)
-        bord = QPainterPath()
-        bord.addEllipse(centre, r, r)
-        p.save()
-        p.setClipPath(bord)
         p.setPen(QPen(QColor(255, 255, 255, 26), 1))
         for i in range(-3, 4):
-            d = milieu + i * r / 3.5
-            p.drawLine(QPointF(d, 0), QPointF(d, self.COTE))
-            p.drawLine(QPointF(0, d), QPointF(self.COTE, d))
-        p.restore()
+            d = i * r / 3.5
+            demi = math.sqrt(r * r - d * d)    # corde
+            p.drawLine(QPointF(milieu + d, milieu - demi), QPointF(milieu + d, milieu + demi))
+            p.drawLine(QPointF(milieu - demi, milieu + d), QPointF(milieu + demi, milieu + d))
+        p.setRenderHint(QPainter.Antialiasing)    # le cercle couvre le bord de la lueur et les bouts des cordes
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor('#d0d0d0' if self.hasFocus() else '#6e6e6e'), 2 if self.hasFocus() else 1))
         p.drawEllipse(centre, r, r)
@@ -126,6 +122,8 @@ class Lampe(QWidget):
             curseur.valueChanged.connect(self._orienter)
             curseur.setMaximumWidth(400)    # toute la largeur du panneau
             valeur.setAlignment(Qt.AlignRight)
+            # taille fixe : pas de remise en page à chaque pas de la lumière
+            valeur.setFixedSize(valeur.fontMetrics().horizontalAdvance('359°') + 4, valeur.sizeHint().height())
             grille.addWidget(discret(nom), 2 * rang, 0)
             grille.addWidget(valeur, 2 * rang, 1, Qt.AlignRight)
             grille.addWidget(curseur, 2 * rang + 1, 0, 1, 2)
@@ -168,4 +166,3 @@ class Lampe(QWidget):
         self.force.setValue(round(a.force * 100))
         self.force.blockSignals(False)
         self.force.setVisible(a.rendu_rti == rti.REFLETS)
-        self.adjustSize()

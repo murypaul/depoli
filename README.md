@@ -12,13 +12,17 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 - NEF : aperçu JPEG intégré.
 - RTI : PTM, HSH et Relight, avec lumière mobile.
 
+![Le même RTI en PTM et en HSH, sous la même lumière](docs/captures/rti.png)
+
+![Reflets et relief du même RTI, séparés par le rideau](docs/captures/rideau.png)
+
 ## Affichage
 
 - À 100 %, un pixel du fichier occupe un pixel physique de l'écran.
 - Les profils ICC du fichier et de l'écran sont appliqués.
 - La valeur sous le pointeur est lue dans le fichier, en 8 ou 16 bits.
 - Exposition, contraste, négatif, rotation et grille n'agissent que sur l'affichage.
-- Deux images se comparent côte à côte ou avec un rideau.
+- Deux images se comparent côte à côte ou avec un rideau, vertical ou horizontal.
 - Couleurs décorrélées, mesurées sur la partie visible, en fausses couleurs.
 - Contraste local avec dosage, sur un voisinage de 65 pixels d'écran.
 - Canal rouge, vert ou bleu du fichier, en gris.

@@ -216,11 +216,11 @@ class Eclairage:
             il, premul = ((couleur.table_fichier(couleur.SRGB.courbes, 8), False) if n == 0
                           else (couleur.TABLE_NIVEAUX, True))
             return Source(niveaux[n], il, premul, 1 << n, 1 << n)
-        # En mouvement seulement, un niveau plus grossier quand le calcul juste approcherait 16 ms : entre 50 et 100 %
-        # à beaucoup de plans, en reflets ou en relief, ou reflets à 27 plans sur une grande réduction.
+        # En mouvement seulement, un niveau plus grossier quand le calcul juste approcherait 16 ms : entre 50 et 100 %,
+        # ou reflets à 27 plans sur une grande réduction.
         pas, reflets = math.hypot(a[0], a[3]), self.cle[1] == REFLETS
         grossier = vite and not leger and len(rti.niveaux) > 1 and (
-            not n and pas > 1.0001 and (rti.plans > 9 or self.cle[1] != NATUREL)
+            not n and pas > 1.0001
             or n > 0 and reflets and rti.plans > 18 and pas / (1 << n) > 1.5)
         self.approche = n > 0 or bool(grossier)
         n = min(n + grossier, len(rti.niveaux) - 1)

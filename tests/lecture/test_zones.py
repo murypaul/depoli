@@ -79,13 +79,14 @@ def test_memes_pixels_qu_en_entier(fenetre, qtbot, par_zones, grande):
     assert image.octets < e.vue.image.valeurs.nbytes    # jamais l'image entière en mémoire
 
 
-@pytest.mark.parametrize('mode', [COTE, RIDEAU])
-def test_en_comparaison(fenetre, qtbot, par_zones, grande, tmp_path, mode):
+@pytest.mark.parametrize(('mode', 'horizontal'), [(COTE, False), (RIDEAU, False), (RIDEAU, True)])
+def test_en_comparaison(fenetre, qtbot, par_zones, grande, tmp_path, mode, horizontal):
     autre = pyramide(tmp_path / 'q.tif', lisse(600, 700))
     z, e = paire(fenetre, qtbot, grande[0])
     for w in (z, e):
         w.comparer(str(autre))
         w.disposer(mode)
+        w.vue.coucher(horizontal)
         pret(qtbot, w)
         w.vue.un_pour_un()
         w.vue.deplacer(-90, 60)

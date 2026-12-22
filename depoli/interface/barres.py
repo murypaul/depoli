@@ -46,7 +46,9 @@ class BarreHaut(QWidget):
         self.b_lier.hide()
         self.b_cote = bouton(textes.COTE_A_COTE, lambda: fenetre.disposer(COTE), coche=True)
         self.b_rideau = bouton(textes.RIDEAU, lambda: fenetre.disposer(RIDEAU), coche=True)
-        self.segment = groupe(self.b_cote, self.b_rideau, ecart=2)
+        self.b_coucher = bouton('', fenetre.coucher_rideau, infobulle=textes.RIDEAU_HORIZONTAL,
+                                dessin='rideau_horizontal', coche=True)
+        self.segment = groupe(self.b_cote, self.b_rideau, self.b_coucher, ecart=2)
         self.segment.setObjectName('segment')
         self.segment.setAttribute(Qt.WA_StyledBackground)
         self.segment.hide()
@@ -60,14 +62,16 @@ class BarreHaut(QWidget):
         for b in (self.b_comparer, self.b_infos, self.b_plein, self.b_aide):
             h.addWidget(b)
 
-    def montrer(self, mode, lie):
-        """mode : disposition de la comparaison, ou ''."""
+    def montrer(self, mode, lie, horizontal):
+        """mode : disposition de la comparaison, ou '' ; horizontal : sens du rideau."""
         self.b_lier.setVisible(bool(mode))
         self.b_lier.setChecked(lie)
         self.b_comparer.setChecked(bool(mode))
         self.segment.setVisible(bool(mode))
         self.b_cote.setChecked(mode == COTE)
         self.b_rideau.setChecked(mode == RIDEAU)
+        self.b_coucher.setVisible(mode == RIDEAU)
+        self.b_coucher.setChecked(horizontal)
 
 
 class Barre(QWidget):

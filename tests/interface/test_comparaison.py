@@ -179,6 +179,53 @@ def test_reglages_zoom_position_communs(fenetre, qtbot, ecrire):
     assert (v.zoom(), v.centre()) == (zoom, centre) and v.reglages.negatif
 
 
+def test_rideau_horizontal(fenetre, qtbot, ecrire):
+    a, b = fabrique.hasard(700, 900), fabrique.hasard(700, 900, graine=3)
+    w = fenetre(ecrire('c/a.png', a), taille=(901, 640))
+    w.comparer(str(ecrire('c/b.png', b)))
+    attendre(qtbot, w)
+    v, r = w.vue, w.flottants.rideau
+    assert not w.haut.b_coucher.isVisible()
+    w.haut.b_rideau.click()
+    w.haut.b_coucher.click()
+    assert v.couche and w.haut.b_coucher.isChecked() and r.isVisible() and r.width() == v.width()
+    v.un_pour_un()
+    L, H = v.taille()
+    assert [v.bande(k) for k in (0, 1)] == [(0, v.coupe()), (v.coupe(), H + 1)]    # une fois par pixel
+    # à la souris : la ligne suit ; en haut la première image, en bas la seconde, chacune à sa place
+    souris(r, QEvent.MouseButtonPress, QPoint(300, 11))
+    souris(r, QEvent.MouseMove, r.mapFrom(v, QPoint(300, 200)))
+    assert v.coupe() == 200 and abs(r.geometry().center().y() - 200) <= 1
+    e0, e1 = w.flottants.etiquettes
+    assert e0.y() < 200 < e1.y() and not e0.geometry().intersects(w.flottants.puce.geometry())
+    v.composer()
+    haut, bas = (np.stack([(t >> d & 255).astype(np.uint8) for d in (16, 8, 0)], -1) for t in v.composer())
+    (ox, oy), bord = v.origine(0), 40
+    vue = np.concatenate([haut, bas])[:H, bord:L - bord]
+    x, y0 = bord - ox, -oy
+    assert oy <= 0 and np.array_equal(vue[:200], a[y0:y0 + 200, x:x + L - 2 * bord])
+    fin = min(H, 700 - y0)
+    assert np.array_equal(vue[200:fin], b[y0 + 200:y0 + fin, x:x + L - 2 * bord])
+    # pointeur : le côté, le pixel et la valeur lue
+    for y, k, image in ((150, 0, a), (250, 1, b)):
+        lu = v.lire(QPointF(400.5, y + .5))
+        assert v.cote_sous(QPointF(400.5, y + .5)) == k
+        assert lu['valeurs'][:3] == image[y - oy, 400 - ox].tolist()
+        assert lu['couleur'] == int.from_bytes(bytes(image[y - oy, 400 - ox].tolist()), 'big')
+    # au clavier : haut et bas
+    w.activateWindow()
+    r.setFocus(Qt.TabFocusReason)
+    qtbot.waitUntil(r.hasFocus)
+    avant = v.coupure
+    touche(r, Qt.Key_Down)
+    assert v.coupure > avant
+    w.haut.b_coucher.click()    # retour au rideau vertical
+    assert not v.couche and v.mode == RIDEAU and r.height() == v.height()
+    w.haut.b_coucher.click()
+    w.haut.b_cote.click()    # sans effet côte à côte
+    assert not v.couche and v.bande(0) == v.bande(1) == (0, H + 1) and not w.haut.b_coucher.isVisible()
+
+
 def test_rideau(fenetre, qtbot, ecrire):
     rouge = ecrire('c/r.png', np.full((2000, 3000, 3), (200, 0, 0), np.uint8))
     vert = ecrire('c/v.png', np.full((2000, 3000, 3), (0, 200, 0), np.uint8))
