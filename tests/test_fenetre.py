@@ -374,8 +374,9 @@ def test_e1_23_suppr_sans_effet_ni_animation(fenetre, grande):
 def test_e1_24_aucun_bouton_inactif_ni_annonce(fenetre, grande):
     w = fenetre(grande)
     boutons = w.findChildren(QPushButton)
-    assert len(boutons) == 7 and all(b.isEnabled() for b in boutons)
-    assert all(b.accessibleName() for b in boutons)
+    assert all(b.isEnabled() and b.accessibleName() for b in boutons)
+    annonces = ' '.join(f'{b.text()} {b.accessibleName()} {b.toolTip()}' for b in boutons)
+    assert not any(mot in annonces for mot in ('Comparer', 'Enregistrer', 'copie'))
 
 
 def test_n08_clavier_et_noms(fenetre, qtbot, grande):

@@ -14,7 +14,8 @@ from outils import touche
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import QApplication
 
-from depoli import compiler, lecture, noyau, rendu
+from depoli import analyse, compiler, lecture, noyau, rendu
+from depoli.vue import DROITE
 
 RACINE = Path(__file__).parent.parent
 
@@ -66,6 +67,43 @@ def test_n01_deplacement_a_l_ecran(fenetre, gros):
     ms = _mediane(pas)
     print(f'N1 déplacement et dessin : {ms:.1f} ms')
     assert ms < 16
+    w.vue.tourner(DROITE)
+    w.exposition.setValue(7)
+    w.basculer_negatif()
+    w.contraste.setValue(30)
+    ms = _mediane(pas)
+    print(f'N1 déplacement réglé et tourné : {ms:.1f} ms')
+    assert ms < 16
+
+    def curseur():
+        sens[0] = -sens[0]
+        w.exposition.setValue(7 + sens[0])
+        w.vue.repaint()
+
+    ms = _mediane(curseur)
+    print(f'N1 curseur d\'exposition : {ms:.1f} ms')
+    assert ms < 16
+
+
+@pytest.mark.parametrize('tourne', [False, True])
+@pytest.mark.parametrize('contraste', [0, 45])
+def test_n01_avec_reglages(gros, contraste, tourne):
+    """Négatif, gris, exposition et zones écrêtées ; la table de contraste est refaite à chaque image."""
+    image, ecran = lecture.charger(gros), rendu.Ecran(fabrique.profil('ecran'))
+    analyse.analyser(image)
+    for z in (1, 4, .9, .51, .27, .1):
+        k, tour = 1 / z, [0]
+        a = [0, k, 3000 - k * 540, -k, 0, 2000 + k * 960] if tourne else [k, 0, 3000 - k * 960, 0, k, 2000 - k * 540]
+        for nom, r, marques in (('tons', (.7, contraste, True, False), None),
+                                ('tous', (.7, contraste, True, True), image.marques)):
+            def calcul(a=a, r=r, marques=marques, tour=tour):
+                tour[0] += 1
+                reglages = rendu.Reglages(r[0], r[1] and r[1] + 5 * (tour[0] % 2), r[2], r[3])
+                rendu.rendre(image, ecran, a, 1921, 1081, 119, reglages, marques)
+
+            ms = _mediane(calcul)
+            print(f'N1 zoom {z}, {nom}, contraste {contraste}{", tourné" if tourne else ""} : {ms:.1f} ms')
+            assert ms < 16, (z, nom)
 
 
 def test_n02_image_prechargee(fenetre, qtbot, gros, tmp_path):

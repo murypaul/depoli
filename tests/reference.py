@@ -54,3 +54,34 @@ def vers_ecran(lin, source, ecran):
 
 def rendu(codes, source, ecran, maxi):
     return np.rint(vers_ecran(lineaire(codes.astype(np.float64), source, maxi), source, ecran))
+
+
+# Lot 2 : la chaîne complète, dans l'ordre du CCTP. Luminance : primaires et blanc D65.
+LUMINANCE = {'srgb': (.2126, .7152, .0722), 'adobe': (.2974, .6273, .0753), 'rec2020': (.2627, .6780, .0593)}
+
+
+def _poids(taille, zoom):
+    """Matrice de moyenne de surface : chaque pixel d'écran couvre 1/zoom pixel de l'image."""
+    n = round(taille * zoom)
+    bords = np.arange(n + 1) / zoom
+    i = np.arange(taille)
+    p = np.clip(np.minimum(bords[1:, None], i + 1) - np.maximum(bords[:-1, None], i), 0, None)
+    return p / p.sum(1, keepdims=True)
+
+
+def reduire(lin, zoom):
+    if zoom >= 1:
+        return lin
+    return np.einsum('yj,jic,xi->yxc', _poids(lin.shape[0], zoom), lin, _poids(lin.shape[1], zoom), optimize=True)
+
+
+def chaine(codes, source, ecran, maxi, zoom=1, exposition=0.0, contraste=0, negatif=False, gris=False):
+    """Codes d'écran 0 à 255 d'une image (h, w, 3)."""
+    lin = reduire(lineaire(codes.astype(np.float64), source, maxi), zoom)
+    if negatif:
+        lin = _srgb(1 - _srgb_inv(lin))
+    if gris:
+        lin = np.repeat((lin @ np.array(LUMINANCE[source]))[..., None], 3, axis=-1)
+    code = vers_ecran(lin * 2.0 ** exposition, source, ecran) / 255
+    k = 1 + contraste / (40 if contraste >= 0 else 110)
+    return np.rint(np.clip(.5 + k * (code - .5), 0, 1) * 255)

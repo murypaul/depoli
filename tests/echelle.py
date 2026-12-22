@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from depoli import textes
 from depoli.fenetre import Fenetre
+from depoli.vue import DROITE, MIROIR_H
 
 
 def attendre(w):
@@ -22,6 +23,7 @@ def attendre(w):
 
 def verifier(w, d):
     v = w.vue
+    w.puce.hide()    # la pastille couvrirait des pixels
     w.grab()    # fixe la grille physique
     capture = pixels(w.grab())
     coin = QRectF(QPointF(v.mapTo(w, QPoint(0, 0))) * d, v.size() * d)
@@ -33,7 +35,9 @@ def verifier(w, d):
     dans = ~fond
     assert dans.sum() > dans.size // 8
     ligne, colonne = np.nonzero(dans)
-    ox, oy = x[ligne, colonne] - colonne, y[ligne, colonne] - ligne
+    a, b, c, e = v.pose    # écran = pose x image
+    i, j = x[ligne, colonne], y[ligne, colonne]
+    ox, oy = a * i + b * j - colonne, c * i + e * j - ligne
     assert np.ptp(ox) == 0 and np.ptp(oy) == 0, ('pas un pour un', np.ptp(ox), np.ptp(oy))
     # la valeur lue sous le pointeur est celle du pixel physique visé
     origine = QPointF(v.mapTo(w, QPoint(0, 0)))
@@ -79,6 +83,14 @@ def main(chemin):
             v.deplacer(dx, dy)
             verifier(w, d)
             n += 1
+    # E2.1 : le 1:1 reste au pixel physique dans les huit orientations
+    for t in (DROITE, DROITE, DROITE, MIROIR_H, DROITE, DROITE, DROITE, DROITE):
+        v.tourner(t)
+        v.tout()
+        v.un_pour_un(QPointF(v.width() / 3, v.height() / 4))
+        for dx, dy in ((0, 0), (13, -7), (-33.3, 21.7)):
+            v.deplacer(dx, dy)
+            verifier(w, d)
     w.close()
     if d % 1:
         assert len(decalages) > 1, decalages

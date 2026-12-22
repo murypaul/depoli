@@ -41,6 +41,11 @@ class Charge:
     il: np.ndarray = None
     matrice: np.ndarray = None      # RVB linéaire vers XYZ D50
     niveaux: list = field(default_factory=list)
+    format: str = ''
+    compression: str = ''
+    resolution: tuple = None        # (x, y) en points par pouce, repère affiché ; None si non lue
+    marques: list = None            # niveaux des zones écrêtées, calculés à la demande
+    histogramme: np.ndarray = None  # (1 ou 3, 256), valeurs du fichier, calculé à la demande
 
     @property
     def largeur(self):
@@ -56,7 +61,7 @@ class Charge:
 
     @property
     def octets(self):
-        n = self.valeurs.nbytes + sum(a.nbytes for a in self.niveaux[1:])
+        n = self.valeurs.nbytes + sum(a.nbytes for a in self.niveaux[1:]) + sum(a.nbytes for a in self.marques or ())
         return n + (self.affichage.nbytes if self.affichage is not self.valeurs else 0)
 
     def coordonnees_fichier(self, x, y):
@@ -109,8 +114,26 @@ def _lire_octets(chemin, annule):
     return tampon, (etat.st_mtime_ns, etat.st_size)
 
 
+_COMPRESSIONS = {'NONE': 'Aucune', 'ADOBE_DEFLATE': 'Deflate', 'DEFLATE': 'Deflate', 'PACKBITS': 'PackBits',
+                 'OJPEG': 'JPEG'}
+
+
+def _resolution(x, y, par_pouce):
+    """(x, y) en points par pouce, ou None. x, y : nombres ou fractions (n, d) ; par_pouce : 1 ou 2,54."""
+    try:
+        x, y = (float(v[0]) / v[1] if isinstance(v, tuple) else float(v) for v in (x, y))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return (x * par_pouce, y * par_pouce) if x > 0 and y > 0 else None
+
+
+def _unites(x, y, unite):
+    """Balises XResolution, YResolution, ResolutionUnit (2 : pouce, 3 : cm, 1 : sans unité)."""
+    return _resolution(x, y, {2: 1, 3: 2.54}[unite]) if unite in (2, 3) else None
+
+
 def _tiff(flux):
-    """(tableau (h, w, c), orientation, profil, pages, alpha, inverse)"""
+    """(tableau (h, w, c), orientation, profil, pages, alpha, inverse, (format, compression, résolution))"""
     import tifffile
 
     with tifffile.TiffFile(flux) as tif:
@@ -152,7 +175,10 @@ def _tiff(flux):
         a = np.ascontiguousarray(a[:, :, :couleurs + bool(alpha)], a.dtype.newbyteorder('='))
         orientation = page.tags.valueof(274, 1)
         profil = page.tags.valueof(34675)
-        return a, orientation, profil, pages, alpha, photo == 'MINISWHITE'
+        compression = page.compression.name
+        infos = ('TIFF', _COMPRESSIONS.get(compression, compression),
+                 _unites(page.tags.valueof(282), page.tags.valueof(283), page.tags.valueof(296, 2)))
+        return a, orientation, profil, pages, alpha, photo == 'MINISWHITE', infos
 
 
 def _png(donnees, flux):
@@ -162,6 +188,9 @@ def _png(donnees, flux):
         profil, exif = im.info.get('icc_profile'), im.getexif()
         orientation = exif.get(274, 1)
         srgb = 'srgb' in im.info
+        # Pillow ne rend « dpi » d'un PNG que si le bloc pHYs est en mètres
+        dpi = im.info.get('dpi')
+        resolution = _resolution(*dpi, 1) if dpi else None
     profondeur, genre = donnees[24], donnees[25]
     if profondeur == 1 and genre == 0:
         raise Illisible(textes.UN_BIT)
@@ -171,7 +200,8 @@ def _png(donnees, flux):
     if a.dtype not in (np.uint8, np.uint16):
         raise Illisible(textes.FORMAT)
     alpha = 2 if a.shape[2] in (2, 4) else 0
-    return np.ascontiguousarray(a), orientation, profil or (couleur.SRGB if srgb else None), 1, alpha, False
+    return (np.ascontiguousarray(a), orientation, profil or (couleur.SRGB if srgb else None), 1, alpha, False,
+            ('PNG', 'Deflate', resolution))
 
 
 def _jpeg(flux):
@@ -180,11 +210,16 @@ def _jpeg(flux):
             raise Illisible(textes.CMJN)
         if im.mode not in ('L', 'RGB'):
             raise Illisible(textes.FORMAT)
-        profil, orientation = im.info.get('icc_profile'), im.getexif().get(274, 1)
+        exif = im.getexif()
+        profil, orientation = im.info.get('icc_profile'), exif.get(274, 1)
+        # balises lues ici : Pillow invente 72 ppp dans info['dpi'] quand l'EXIF n'a pas de résolution
+        resolution = _unites(exif.get(282), exif.get(283), exif.get(296, 2))
+        if resolution is None and im.info.get('jfif_unit') in (1, 2):
+            resolution = _unites(*im.info['jfif_density'], im.info['jfif_unit'] + 1)
         a = np.array(im)
     if a.ndim == 2:
         a = a[:, :, None]
-    return a, orientation, profil, 1, 0, False
+    return a, orientation, profil, 1, 0, False, ('JPEG', 'JPEG', resolution)
 
 
 def _decoder(donnees, annule):
@@ -259,12 +294,15 @@ def charger(chemin, annule=None):
     """Charge une image. Lève Illisible (cause à afficher) ou Annule."""
     try:
         donnees, signature = _lire_octets(chemin, annule)
-        a, orientation, profil, pages, alpha, inverse = _decoder(donnees, annule)
+        a, orientation, profil, pages, alpha, inverse, (genre, compression, resolution) = _decoder(donnees, annule)
         del donnees
         _verifier(annule)
         orientation = orientation if orientation in range(1, 9) else 1
+        if resolution and orientation in (5, 6, 7, 8):
+            resolution = resolution[::-1]
         image = Charge(str(chemin), orienter(a, orientation), orientation, pages,
-                       premul=alpha == 1, signature=signature)
+                       premul=alpha == 1, signature=signature, format=genre, compression=compression,
+                       resolution=resolution)
         _preparer_couleur(image, profil, inverse)
         _pyramide(image, annule)
         return image

@@ -7,8 +7,8 @@ import numpy as np
 
 SOURCE = Path(__file__).with_name('noyau.c')
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 1
-FILS = min(8, os.cpu_count() or 1)
+ABI = 2
+FILS = max(1, (os.cpu_count() or 1) * 3 // 4)
 COMMANDE = 'python -m depoli.compiler'
 
 _lib = None
@@ -28,9 +28,13 @@ def bibliotheque():
         except (OSError, AttributeError) as e:
             raise NoyauAbsent(f'Noyau C absent ou périmé. Compiler : {COMMANDE}') from e
         p, n, i, d, u = ctypes.c_void_p, ctypes.c_long, ctypes.c_int, ctypes.c_double, ctypes.c_uint32
-        lib.depoli_rendu.argtypes = [p, i, i, i, n, n, p, n, p, n, n, p, d, d, p, p, u, p, i]
+        lib.depoli_rendu.argtypes = [p, i, i, i, n, n, p, n, p, n, n, p, d, d, p, p, u, p, p, p, p, i]
+        lib.depoli_analyse.argtypes = [p, i, i, n, n, p, p, i]
+        lib.depoli_reduire.argtypes = [p, n, n, p, i]
+        lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
         lib.depoli_moitie.argtypes = [p, i, i, i, n, n, p, n, p, i]
-        lib.depoli_rendu.restype = lib.depoli_moitie.restype = None
+        for f in (lib.depoli_rendu, lib.depoli_moitie, lib.depoli_analyse, lib.depoli_reduire, lib.depoli_marquer):
+            f.restype = None
         _lib = lib
     return _lib
 
@@ -44,8 +48,38 @@ def moitie(px, il, premul):
     return d
 
 
-def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, fils=FILS):
-    """Remplit dst (h, w) en 0xffRRGGBB. a : écran vers pixels de px ; etendue : (largeur, hauteur) de l'image."""
+def analyse(px, fils):
+    """(marques d'écrêtage (h, w), histogramme (3, 256)) des valeurs du fichier."""
+    h, w, nc = px.shape
+    marques, hist = np.empty((h, w), np.uint8), np.empty((3, 256), np.int64)
+    bibliotheque().depoli_analyse(px.ctypes.data, px.dtype == np.uint16, nc, w, h, marques.ctypes.data,
+                                  hist.ctypes.data, fils)
+    return marques, hist[:1 if nc <= 2 else 3]
+
+
+def reduire(marques, fils):
+    """Niveau suivant des marques : maximum 2x2."""
+    h, w = marques.shape
+    d = np.empty(((h + 1) // 2, (w + 1) // 2), np.uint8)
+    bibliotheque().depoli_reduire(marques.ctypes.data, w, h, d.ctypes.data, fils)
+    return d
+
+
+def marquer(marques, a, etendue, dst, couleurs, fils=FILS):
+    """Peint les marques sur une fenêtre rendue ; couleurs : (ombres, hautes lumières)."""
+    H, W = marques.shape
+    h, w = dst.shape
+    a = np.ascontiguousarray(a, np.float64)
+    c = np.array(couleurs, np.uint32)
+    bibliotheque().depoli_marquer(marques.ctypes.data, W, H, dst.ctypes.data, w, h, a.ctypes.data,
+                                  etendue[0], etendue[1], c.ctypes.data, fils)
+
+
+def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, neg=None, olc=None, kl=None, fils=FILS):
+    """Remplit dst (h, w) en 0xffRRGGBB. a : écran vers pixels de px ; etendue : (largeur, hauteur) de l'image.
+
+    olc : None pour le chemin neutre (ol indexé par la lumière), sinon chemin réglé (tables indexées par sa racine).
+    """
     H, W, nc = px.shape
     h, w = dst.shape
     a = np.ascontiguousarray(a, np.float64)
@@ -53,4 +87,5 @@ def rendu(px, il, premul, a, etendue, dst, m, ol, fond, fond_lin, fils=FILS):
     fond_lin = np.ascontiguousarray(fond_lin, np.float32)
     bibliotheque().depoli_rendu(px.ctypes.data, px.dtype == np.uint16, nc, premul, W, H, il.ctypes.data,
                                 il.shape[1], dst.ctypes.data, w, h, a.ctypes.data, etendue[0], etendue[1],
-                                m.ctypes.data, ol.ctypes.data, fond, fond_lin.ctypes.data, fils)
+                                m.ctypes.data, ol.ctypes.data, fond, fond_lin.ctypes.data,
+                                *(None if t is None else t.ctypes.data for t in (neg, olc, kl)), fils)

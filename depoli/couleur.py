@@ -153,3 +153,37 @@ def transformation_lcms(source, destination, mode):
     # Pillow réécrit le profil de sortie dans chaque image : lcms ne sait pas toujours le resérialiser
     t.output_profile = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
     return t
+
+
+def luminance(matrice):
+    """Ligne Y de la matrice du profil, ramenée du blanc D50 des profils ICC au D65 (sRGB : 0,2126 0,7152 0,0722)."""
+    y = (_D50_VERS_D65 @ matrice)[1]
+    return y / y.sum()
+
+
+def _adaptation(source, destination):
+    bradford = np.array([[.8951, .2664, -.1614], [-.7502, 1.7135, .0367], [.0389, -.0685, 1.0296]])
+    return np.linalg.solve(bradford, np.diag(bradford @ destination / (bradford @ source)) @ bradford)
+
+
+_D50_VERS_D65 = _adaptation(D50, np.array([0.95047, 1.0, 1.08883]))
+
+
+def _negatif():
+    """Négatif en codes sRGB, de lumière à lumière ; indice : racine de la lumière."""
+    x = np.linspace(0, 1, 65536) ** 2
+    code = 1 - np.where(x <= 0.0031308, 12.92 * x, 1.055 * x ** (1 / 2.4) - 0.055)
+    return np.ascontiguousarray(_SRGB_COURBE(np.clip(code, 0, 1)), np.float32)
+
+
+TABLE_NEGATIF = _negatif()
+
+
+def code_ecran(ecran):
+    """(3, 65536) flottants : code d'écran (0 à 1) de la lumière indice² ; chemin réglé."""
+    x = np.linspace(0, 1, 65536)
+    return np.array([np.interp(x * x, np.maximum.accumulate(c(x)), x) for c in ecran.courbes])
+
+
+def facteur_contraste(contraste):
+    return 1 + contraste / (40 if contraste >= 0 else 110)

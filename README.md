@@ -33,6 +33,14 @@ La commande `depoli` est déclarée dans `pyproject.toml` ; `.venv/bin/pip insta
 |---|---|
 | 1:1 au pointeur, puis image entière | clic, 1 |
 | Image entière | Ctrl+0, 0 |
+| Rotation à droite, à gauche | R, Maj+R |
+| Retournement horizontal, vertical | H, V |
+| Négatif, nuances de gris | N, M |
+| Rétablir l'affichage | Retour arrière |
+| Grille | G |
+| Garder zoom et réglages | K |
+| Informations | I |
+| Raccourcis | F1 |
 | Zoom, déplacement | molette, + et - ; glisser, Maj + flèches |
 | Image suivante, précédente | Droite ou Page suiv., Gauche ou Page préc. |
 | Première, dernière | Début, Fin |

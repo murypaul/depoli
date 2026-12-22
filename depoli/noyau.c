@@ -1,13 +1,17 @@
 /* Single rendering chain: every screen pixel is computed from the decoded image.
-   Values: file code -> linear light (il, per channel) -> screen matrix (m) -> screen curve (ol).
-   Exposure, contrast, negative and grey (lot 2) only change a, il, m and ol.
+   Neutral path: file code -> linear light (il, per channel) -> screen matrix (m) -> screen curve (ol).
+   Adjusted path (struct Ton): area reduction, then negative (neg), grey and exposure (both folded
+   into m), screen matrix, screen curve, contrast on the screen code (olc). Rotation and flips
+   are only in the screen-to-image mapping a. The background is never adjusted.
    Built without -ffast-math and without fp contraction: the screen-to-image mapping
    must give the same result here and in Python. */
 #include <stdint.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <emmintrin.h>
 
-#define ABI 1
+#define ABI 2
 #define INLINE static inline __attribute__((always_inline))
 
 int depoli_abi(void) { return ABI; }
@@ -51,10 +55,22 @@ typedef struct {
     const double *a;    /* screen -> source pixels: X = a0 x + a1 y + a2, Y = a3 x + a4 y + a5 */
     double ew, eh;      /* image extent in source pixels */
     const float *m;     /* 3x3 */
-    const uint8_t *ol;  /* 3 tables of 65536 entries */
+    const uint8_t *ol;  /* 3 tables of 65536 entries, indexed by linear light (neutral) or its root (adjusted) */
     uint32_t fond;
     const float *fond_lin;
+    const float *neg;   /* NULL, or negative of linear light, indexed by its root */
+    const uint8_t *olc; /* NULL (neutral path), or screen curve then contrast */
+    const float *kl;    /* NULL, or contrast as linear light to linear light, for translucent pixels */
 } Vue;
+
+/* table index from the square root: fine steps in the shadows, where screen curves are steep.
+   Three channels at once (SSE2, baseline of x86-64): same IEEE operations as one by one. */
+INLINE void racines(__m128 x, int *i)
+{
+    x = _mm_min_ps(_mm_max_ps(x, _mm_setzero_ps()), _mm_set1_ps(1.f));
+    x = _mm_add_ps(_mm_mul_ps(_mm_sqrt_ps(x), _mm_set1_ps(65535.f)), _mm_set1_ps(.5f));
+    _mm_storeu_si128((__m128i *)i, _mm_cvttps_epi32(x));
+}
 
 INLINE uint32_t sortie(const Vue *u, const float *v, const int alpha)
 {
@@ -69,14 +85,99 @@ INLINE uint32_t sortie(const Vue *u, const float *v, const int alpha)
     return px;
 }
 
-INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long w,
-                  const int t16, const int nc)
+INLINE uint32_t sortie_ton(const Vue *u, float *v, const int alpha)
+{
+    float a = 1.f;
+    if (alpha) {
+        a = v[3];
+        if (a <= 0) return u->fond;
+        float r = 1.f / a;
+        v[0] *= r; v[1] *= r; v[2] *= r;
+    }
+    if (u->neg) {
+        int i[4];
+        racines(_mm_setr_ps(v[0], v[1], v[2], 0), i);
+        for (int c = 0; c < 3; c++) v[c] = u->neg[i[c]];
+    }
+    const float *m = u->m;    /* m v, one row per lane */
+    __m128 x = _mm_mul_ps(_mm_setr_ps(m[0], m[3], m[6], 0), _mm_set1_ps(v[0]));
+    x = _mm_add_ps(x, _mm_mul_ps(_mm_setr_ps(m[1], m[4], m[7], 0), _mm_set1_ps(v[1])));
+    x = _mm_add_ps(x, _mm_mul_ps(_mm_setr_ps(m[2], m[5], m[8], 0), _mm_set1_ps(v[2])));
+    const uint8_t *t = u->olc;
+    if (alpha && a < .99999f) {   /* contrast the image, then lay it over the background */
+        const __m128 zero = _mm_setzero_ps(), un = _mm_set1_ps(1.f);
+        x = _mm_min_ps(_mm_max_ps(x, zero), un);
+        if (u->kl) {
+            int i[4];
+            racines(x, i);
+            x = _mm_setr_ps(u->kl[i[0]], u->kl[65536 + i[1]], u->kl[131072 + i[2]], 0);
+        }
+        const __m128 fond = _mm_setr_ps(u->fond_lin[0], u->fond_lin[1], u->fond_lin[2], 0);
+        x = _mm_add_ps(_mm_mul_ps(_mm_set1_ps(a), x), _mm_mul_ps(_mm_set1_ps(1.f - a), fond));
+        t = u->ol;
+    }
+    int i[4];
+    racines(x, i);
+    return 0xff000000u | (uint32_t)t[i[0]] << 16 | (uint32_t)t[65536 + i[1]] << 8 | t[131072 + i[2]];
+}
+
+/* Area footprint of one screen pixel along one image axis, when it spans at most three cells.
+   Screen rotations are quarter turns: each image axis depends on one screen axis only. */
+typedef struct {
+    long i0;
+    int n;              /* 0: the pixel centre is outside the image */
+    float p[3];
+} Axe;
+
+static void axes(Axe *t, long n, double pas, double origine, double etendue)
+{
+    const double e = fabs(pas);
+    for (long k = 0; k < n; k++) {
+        double X = pas * (k + .5) + origine;
+        t[k].n = 0;
+        if (X < 0 || X >= etendue) continue;
+        double x0 = X - e / 2, x1 = X + e / 2;
+        if (x0 < 0) x0 = 0;
+        if (x1 > etendue) x1 = etendue;
+        t[k].i0 = (long)x0;
+        for (long i = t[k].i0; i < x1 && t[k].n < 3; i++)
+            t[k].p[t[k].n++] = (float)((i + 1 < x1 ? i + 1 : x1) - (i > x0 ? i : x0));
+    }
+}
+
+/* same sums, in the same order, as the general path of ligne() */
+INLINE void ligne_reduite(const Source *s, const Vue *u, uint32_t *o, long debut, long w, const Axe *colonnes,
+                          const Axe *ligne_ecran, const int droit, const int t16, const int nc, const int ton)
+{
+    const int alpha = nc == 2 || nc == 4, nv = alpha ? 4 : 3;
+    for (long x = debut; x < w; x++) {
+        const Axe *h = droit ? colonnes + x : ligne_ecran;    /* along image columns */
+        const Axe *b = droit ? ligne_ecran : colonnes + x;    /* along image rows */
+        if (!h->n || !b->n) { o[x] = u->fond; continue; }
+        float v[4], r[4] = {0, 0, 0, 0}, t = 0;
+        for (int j = 0; j < b->n; j++) {
+            const long rang = (b->i0 + j) * s->W + h->i0;
+            for (int i = 0; i < h->n; i++) {
+                float q = b->p[j] * h->p[i];
+                lit(s, rang + i, t16, nc, v);
+                for (int c = 0; c < nv; c++) r[c] += q * v[c];
+                t += q;
+            }
+        }
+        t = 1.f / t;
+        for (int c = 0; c < nv; c++) v[c] = r[c] * t;
+        o[x] = ton ? sortie_ton(u, v, alpha) : sortie(u, v, alpha);
+    }
+}
+
+INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long debut, long w,
+                  const int t16, const int nc, const int ton)
 {
     const double *a = u->a;
     const int alpha = nc == 2 || nc == 4;
     const double ex = fabs(a[0]) + fabs(a[1]), ey = fabs(a[3]) + fabs(a[4]);
     const long W = s->W;
-    for (long x = 0; x < w; x++) {
+    for (long x = debut; x < w; x++) {
         double X = a[0] * (x + .5) + a[1] * (y + .5) + a[2];
         double Y = a[3] * (x + .5) + a[4] * (y + .5) + a[5];
         float v[4];
@@ -104,7 +205,7 @@ INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long w,
             t = 1.f / t;
             for (int c = 0; c < nv; c++) v[c] = r[c] * t;
         }
-        o[x] = sortie(u, v, alpha);
+        o[x] = ton ? sortie_ton(u, v, alpha) : sortie(u, v, alpha);
     }
 }
 
@@ -122,17 +223,46 @@ INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long w,
 
 void depoli_rendu(const void *px, int t16, int nc, int premul, long W, long H, const float *il, long n,
                   uint32_t *d, long w, long h, const double *a, double ew, double eh,
-                  const float *m, const uint8_t *ol, uint32_t fond, const float *fond_lin, int fils)
+                  const float *m, const uint8_t *ol, uint32_t fond, const float *fond_lin,
+                  const float *neg, const uint8_t *olc, const float *kl, int fils)
 {
     const Source s = source(px, W, H, il, n, premul);
-    const Vue u = {a, ew, eh, m, ol, fond, fond_lin};
-#pragma omp parallel for schedule(dynamic, 16) num_threads(fils)
-    for (long y = 0; y < h; y++) {
-        uint32_t *o = d + w * y;
-#define F(T, C) ligne(&s, &u, o, y, w, T, C)
-        SELON_FORMAT(F)
-#undef F
+    const Vue u = {a, ew, eh, m, ol, fond, fond_lin, neg, olc, kl};
+    /* After a quarter turn a screen row crosses the image rows: going tile by tile, the cache lines
+       read for a row serve the next ones. */
+    const long pave = a[0] == 0 ? 64 : w;
+    const int droit = a[0] != 0;
+    const double ex = fabs(a[0]) + fabs(a[1]), ey = fabs(a[3]) + fabs(a[4]);
+    Axe *t = NULL;    /* one entry per screen column then per screen row */
+    if ((ex > 1.0001 || ey > 1.0001) && ex <= 2.0001 && ey <= 2.0001 && (t = malloc((w + h) * sizeof *t))) {
+        axes(t, w, droit ? a[0] : a[3], droit ? a[2] : a[5], droit ? ew : eh);
+        axes(t + w, h, droit ? a[4] : a[1], droit ? a[5] : a[2], droit ? eh : ew);
     }
+#pragma omp parallel for schedule(dynamic, 1) num_threads(fils)
+    for (long haut = 0; haut < h; haut += 16)
+        for (long x = 0; x < w; x += pave)
+            for (long y = haut; y < h && y < haut + 16; y++) {
+                uint32_t *o = d + w * y;
+                const long fin = x + pave < w ? x + pave : w;
+                if (t && olc) {
+#define F(T, C) ligne_reduite(&s, &u, o, x, fin, t, t + w + y, droit, T, C, 1)
+                    SELON_FORMAT(F)
+#undef F
+                } else if (t) {
+#define F(T, C) ligne_reduite(&s, &u, o, x, fin, t, t + w + y, droit, T, C, 0)
+                    SELON_FORMAT(F)
+#undef F
+                } else if (olc) {
+#define F(T, C) ligne(&s, &u, o, y, x, fin, T, C, 1)
+                    SELON_FORMAT(F)
+#undef F
+                } else {
+#define F(T, C) ligne(&s, &u, o, y, x, fin, T, C, 0)
+                    SELON_FORMAT(F)
+#undef F
+                }
+            }
+    free(t);
 }
 
 /* Next pyramid level: mean of 2x2 in linear light, colour premultiplied by alpha.
@@ -170,4 +300,109 @@ void depoli_moitie(const void *px, int t16, int nc, int premul, long W, long H, 
         SELON_FORMAT(F)
 #undef F
     }
+}
+
+/* Clipping marks and histogram, from file values. Mark per pixel: 2 if a colour channel is at its
+   maximum, else 1 if a colour channel is 0, else 0. hist: 3 x 256 counts. */
+void depoli_analyse(const void *px, int t16, int nc, long W, long H, uint8_t *marques, long long *hist, int fils)
+{
+    const int couleurs = nc <= 2 ? 1 : 3;
+    const unsigned maxi = t16 ? 65535 : 255, decalage = t16 ? 8 : 0;
+    long long h[3 * 256] = {0};
+#pragma omp parallel for schedule(static) num_threads(fils) reduction(+ : h[:768])
+    for (long y = 0; y < H; y++)
+        for (long x = 0; x < W; x++) {
+            long i = y * W + x;
+            uint8_t marque = 0;
+            for (int c = 0; c < couleurs; c++) {
+                unsigned v = t16 ? ((const uint16_t *)px)[i * nc + c] : ((const uint8_t *)px)[i * nc + c];
+                h[256 * c + (v >> decalage)]++;
+                if (v == maxi) marque = 2;
+                else if (v == 0 && !marque) marque = 1;
+            }
+            marques[i] = marque;
+        }
+    memcpy(hist, h, sizeof h);
+}
+
+/* Next level of the marks: maximum of 2x2, so that a single pixel survives any reduction. */
+void depoli_reduire(const uint8_t *s, long W, long H, uint8_t *d, int fils)
+{
+    long w = (W + 1) / 2, h = (H + 1) / 2;
+#pragma omp parallel for schedule(static) num_threads(fils)
+    for (long y = 0; y < h; y++) {
+        const uint8_t *a = s + 2 * y * W, *b = 2 * y + 1 < H ? a + W : a;
+        for (long x = 0; x < w; x++) {
+            long X = 2 * x, X1 = X + 1 < W ? X + 1 : X;
+            uint8_t m = a[X] > a[X1] ? a[X] : a[X1], n = b[X] > b[X1] ? b[X] : b[X1];
+            d[y * w + x] = m > n ? m : n;
+        }
+    }
+}
+
+/* Cells [deb, fin) touched along one image axis by each of the n screen pixels of one screen axis. */
+static void bornes(long n, double pas, double origine, double etendue, long cellules, long *deb, long *fin)
+{
+    const double e = fabs(pas);
+    for (long k = 0; k < n; k++) {
+        double X = pas * (k + .5) + origine;
+        if (e <= 1.0001) {
+            deb[k] = (long)X;
+            fin[k] = X < 0 || X >= etendue ? deb[k] : deb[k] + 1;
+        } else {
+            double x0 = X - e / 2, x1 = X + e / 2;
+            if (x0 < 0) x0 = 0;
+            if (x1 > etendue) x1 = etendue;
+            deb[k] = (long)x0;
+            fin[k] = x0 < x1 ? (long)ceil(x1) : deb[k];
+            if (fin[k] > cellules) fin[k] = cellules;
+        }
+    }
+}
+
+/* Paint the marks over a rendered window: maximum over every mark cell the screen pixel touches.
+   Same mapping as depoli_rendu; couleurs[0] for mark 1, couleurs[1] for mark 2.
+   a is diagonal or anti-diagonal (quarter turns), so the two axes are independent. */
+void depoli_marquer(const uint8_t *marques, long W, long H, uint32_t *d, long w, long h, const double *a,
+                    double ew, double eh, const uint32_t *couleurs, int fils)
+{
+    const int droit = a[0] != 0;    /* screen x runs along image columns */
+    long *t = malloc(2 * (w + h) * sizeof *t);
+    if (!t) return;
+    long *x0 = t, *x1 = t + w, *y0 = t + 2 * w, *y1 = t + 2 * w + h;
+    bornes(w, droit ? a[0] : a[3], droit ? a[2] : a[5], droit ? ew : eh, droit ? W : H, x0, x1);
+    bornes(h, droit ? a[4] : a[1], droit ? a[5] : a[2], droit ? eh : ew, droit ? H : W, y0, y1);
+    const long sx = droit ? 1 : W, sy = droit ? W : 1;
+    /* reductions touch two or three cells per axis: a fixed 3 x 3 window, repeated cells and no branch,
+       costs less than the loops */
+    long plus = 0;
+    for (long x = 0; x < w; x++) if (x1[x] - x0[x] > plus) plus = x1[x] - x0[x];
+    for (long y = 0; y < h; y++) if (y1[y] - y0[y] > plus) plus = y1[y] - y0[y];
+    const int fixe = plus == 3;
+    const long pave = droit ? w : 64;    /* tiles after a quarter turn, as in depoli_rendu */
+#pragma omp parallel for schedule(dynamic, 1) num_threads(fils)
+    for (long haut = 0; haut < h; haut += 16)
+    for (long gauche = 0; gauche < w; gauche += pave)
+    for (long y = haut; y < h && y < haut + 16; y++) {
+        if (y0[y] >= y1[y]) continue;
+        const long j0 = y0[y] * sy, j1 = (y0[y] + 1 < y1[y] ? y0[y] + 1 : y0[y]) * sy, j2 = (y1[y] - 1) * sy;
+        for (long x = gauche; x < w && x < gauche + pave; x++) {
+            uint8_t m = 0;
+            if (fixe) {
+                if (x0[x] >= x1[x]) continue;
+                const long i0 = x0[x] * sx, i1 = (x0[x] + 1 < x1[x] ? x0[x] + 1 : x0[x]) * sx, i2 = (x1[x] - 1) * sx;
+#define M(i, j) m = marques[(i) + (j)] > m ? marques[(i) + (j)] : m;
+                M(i0, j0) M(i1, j0) M(i2, j0) M(i0, j1) M(i1, j1) M(i2, j1) M(i0, j2) M(i1, j2) M(i2, j2)
+#undef M
+            } else {
+                for (long j = y0[y]; j < y1[y]; j++)
+                    for (long i = x0[x]; i < x1[x]; i++) {
+                        uint8_t v = marques[i * sx + j * sy];
+                        m = v > m ? v : m;
+                    }
+            }
+            if (m) d[y * w + x] = couleurs[m - 1];
+        }
+    }
+    free(t);
 }

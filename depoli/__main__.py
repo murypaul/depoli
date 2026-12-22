@@ -35,6 +35,7 @@ def main():
         return 1
     code = app.exec()
     fenetre.chargeur.arreter()
+    fenetre.analyse.arreter()
     return code
 
 

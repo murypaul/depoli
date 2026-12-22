@@ -1,8 +1,9 @@
 """La zone d'image : géométrie en pixels physiques, souris, dessin."""
 import math
+from dataclasses import replace
 
-from PySide6.QtCore import QPoint, QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QLineF, QPoint, QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from depoli import rendu, textes
@@ -12,6 +13,20 @@ ZOOM_MAXI = 32.0
 FACTEUR = 1.25
 MARGE = 24    # autour d'une image ajustée, en pixels logiques
 SEUIL_GLISSER = 4
+GRILLE_MAXI = 50
+# orientation d'affichage (p, q, r, s) : écran = [[p, q], [r, s]] appliquée à l'image
+DROITE, GAUCHE, MIROIR_H, MIROIR_V = (0, -1, 1, 0), (0, 1, -1, 0), (-1, 0, 0, 1), (1, 0, 0, -1)
+DROIT = (1, 0, 0, 1)
+
+
+def _appliquer(m, x, y):
+    return m[0] * x + m[1] * y, m[2] * x + m[3] * y
+
+
+def _composer(t, m):
+    """Produit t x m."""
+    return (t[0] * m[0] + t[1] * m[2], t[0] * m[1] + t[1] * m[3],
+            t[2] * m[0] + t[3] * m[2], t[2] * m[1] + t[3] * m[3])
 
 
 class Vue(QWidget):
@@ -26,7 +41,12 @@ class Vue(QWidget):
         self.ecran = rendu.Ecran()
         self.fond = FOND_MOYEN
         self.ajuste = True
-        self._zoom, self._cx, self._cy = 1.0, 0.0, 0.0
+        self._zoom, self._cx, self._cy = 1.0, 0.0, 0.0    # centre : repère tourné, en pixels
+        self._dims = None          # taille tournée de l'image à laquelle se rapporte le centre
+        self.pose, self.miroirs = DROIT, (False, False)
+        self.reglages = rendu.NEUTRE
+        self.ecretage = False
+        self.grille, self.colonnes, self.rangees = False, 6, 4
         self._frac = (0.0, 0.0)    # décalage du widget par rapport à la grille physique
         self._tampon = None
         self._pointeur = None
@@ -42,9 +62,14 @@ class Vue(QWidget):
         d = self.devicePixelRatioF()
         return math.floor(self.width() * d + .5), math.floor(self.height() * d + .5)
 
+    def dims(self):
+        """Taille de l'image telle qu'affichée, quarts de tour compris."""
+        w, h = self.image.largeur, self.image.hauteur
+        return (w, h) if self.pose[0] else (h, w)
+
     def zoom_ajuste(self):
         L, H = self.taille()
-        w, h = self.image.largeur, self.image.hauteur
+        w, h = self.dims()
         if w <= L and h <= H:
             return 1.0
         m = MARGE * self.devicePixelRatioF()
@@ -55,7 +80,8 @@ class Vue(QWidget):
 
     def centre(self):
         if self.ajuste:
-            return self.image.largeur / 2, self.image.hauteur / 2
+            w, h = self.dims()
+            return w / 2, h / 2
         return self._cx, self._cy
 
     def origine(self):
@@ -64,9 +90,13 @@ class Vue(QWidget):
         return math.floor(L / 2 - z * cx + .5), math.floor(H / 2 - z * cy + .5)
 
     def affine(self):
+        """Écran vers image : X = a0 x + a1 y + a2, Y = a3 x + a4 y + a5."""
         k = 1 / self.zoom()
         ox, oy = self.origine()
-        return [k, 0.0, -ox * k, 0.0, k, -oy * k]
+        p, q, r, s = self.pose
+        tx = self.image.largeur if p + r < 0 else 0
+        ty = self.image.hauteur if q + s < 0 else 0
+        return [p * k, r * k, tx - (p * ox + r * oy) * k, q * k, s * k, ty - (q * ox + s * oy) * k]
 
     def pixel_ecran(self, pos):
         """Pixel du tampon sous la position `pos` (pixels logiques de la vue)."""
@@ -74,11 +104,24 @@ class Vue(QWidget):
         return (math.floor(pos.x() * d + self._frac[0] + 1e-6),
                 math.floor(pos.y() * d + self._frac[1] + 1e-6))
 
+    def point_vue(self, pos):
+        """Point de l'image tournée au centre du pixel d'écran visé."""
+        bx, by = self.pixel_ecran(pos)
+        k = 1 / self.zoom()
+        ox, oy = self.origine()
+        return k * (bx + .5) - ox * k, k * (by + .5) - oy * k
+
     def point_image(self, pos):
         """Point de l'image au centre du pixel d'écran visé. Même calcul que le noyau."""
         bx, by = self.pixel_ecran(pos)
         a = self.affine()
-        return a[0] * (bx + .5) + a[2], a[4] * (by + .5) + a[5]
+        return a[0] * (bx + .5) + a[1] * (by + .5) + a[2], a[3] * (bx + .5) + a[4] * (by + .5) + a[5]
+
+    def vers_vue(self, X, Y):
+        """Point de l'image vers le repère tourné."""
+        u, v = _appliquer(self.pose, X - self.image.largeur / 2, Y - self.image.hauteur / 2)
+        w, h = self.dims()
+        return u + w / 2, v + h / 2
 
     def pixel_sous(self, pos):
         """(i, j) affiché sous le pointeur, ou None."""
@@ -90,16 +133,24 @@ class Vue(QWidget):
         return None
 
     # actions
-    def montrer(self, image, garder=False):
+    def montrer(self, image):
+        """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         self.image, self.message = image, ''
-        if not garder:
-            self.ajuste = True
+        dims = self.dims()
+        if self._dims and dims != self._dims and not self.ajuste:    # même position, en fraction de l'image
+            self._cx *= dims[0] / self._dims[0]
+            self._cy *= dims[1] / self._dims[1]
+        self._dims = dims
         self._actualiser()
 
     def vider(self, message=''):
         self.image, self.message, self._tampon = None, message, None
-        self.ajuste = True
         self._actualiser()
+
+    def reinitialiser(self):
+        """Image entière, sans rotation ni réglage."""
+        self.ajuste, self._dims = True, None
+        self.pose, self.miroirs, self.reglages = DROIT, (False, False), rendu.NEUTRE
 
     def tout(self):
         self.ajuste = True
@@ -108,8 +159,9 @@ class Vue(QWidget):
     def _placer(self, zoom, cx, cy):
         self.ajuste = False
         self._zoom = 1.0 if abs(zoom - 1) < 1e-9 else zoom
-        self._cx = min(max(cx, 0.0), float(self.image.largeur))
-        self._cy = min(max(cy, 0.0), float(self.image.hauteur))
+        w, h = self.dims()
+        self._cx = min(max(cx, 0.0), float(w))
+        self._cy = min(max(cy, 0.0), float(h))
         self._actualiser()
 
     def un_pour_un(self, pos=None):
@@ -120,7 +172,7 @@ class Vue(QWidget):
             self._placer(1.0, *self.centre())
         else:
             X, Y = self.point_image(pos)
-            self._placer(1.0, math.floor(X) + .5, math.floor(Y) + .5)
+            self._placer(1.0, *self.vers_vue(math.floor(X) + .5, math.floor(Y) + .5))
 
     def basculer(self, pos=None):
         if self.image is None:
@@ -137,7 +189,7 @@ class Vue(QWidget):
         if pos is None:
             self._placer(z, *self.centre())
             return
-        (L, H), (bx, by), (X, Y) = self.taille(), self.pixel_ecran(pos), self.point_image(pos)
+        (L, H), (bx, by), (X, Y) = self.taille(), self.pixel_ecran(pos), self.point_vue(pos)
         self._placer(z, X + (L / 2 - bx - .5) / z, Y + (H / 2 - by - .5) / z)
 
     def deplacer(self, dx, dy):
@@ -147,12 +199,65 @@ class Vue(QWidget):
         z, (cx, cy) = self.zoom(), self.centre()
         self._placer(z, cx - dx / z, cy - dy / z)
 
+    # aides d'analyse, à l'écran seulement
+    @property
+    def modifie(self):
+        return self.pose != DROIT or self.reglages != rendu.NEUTRE
+
+    def _tourner(self, t):
+        """Applique t à l'écran ; le point au centre de la fenêtre y reste."""
+        self.pose = _composer(t, self.pose)
+        if self._dims:
+            w, h = self._dims
+            u, v = _appliquer(t, self._cx - w / 2, self._cy - h / 2)
+            if not t[0]:
+                w, h = h, w
+            self._dims = w, h
+            self._cx, self._cy = u + w / 2, v + h / 2
+
+    def tourner(self, t):
+        """t : DROITE, GAUCHE, MIROIR_H ou MIROIR_V, par rapport à l'écran."""
+        h, v = self.miroirs
+        if t == MIROIR_H:
+            self.miroirs = not h, v
+        elif t == MIROIR_V:
+            self.miroirs = h, not v
+        else:    # après un quart de tour, le retournement horizontal est devenu vertical
+            self.miroirs = v, h
+        self._tourner(t)
+        self._actualiser()
+
+    def regler(self, **valeurs):
+        self.reglages = replace(self.reglages, **valeurs)
+        self._actualiser()
+
+    def retablir(self):
+        p, q, r, s = self.pose
+        self._tourner((p, r, q, s))    # transposée : l'inverse
+        self.miroirs, self.reglages = (False, False), rendu.NEUTRE
+        self._actualiser()
+
+    def ecreter(self, actif):
+        self.ecretage = actif
+        self._actualiser()
+
+    def quadriller(self, active=None, colonnes=None, rangees=None):
+        if active is not None:
+            self.grille = active
+        self.colonnes = min(max(colonnes or self.colonnes, 1), GRILLE_MAXI)
+        self.rangees = min(max(rangees or self.rangees, 1), GRILLE_MAXI)
+        self.update()
+        self.change.emit()
+
     def changer_ecran(self, ecran):
         self.ecran = ecran
         self._actualiser()
 
     def changer_fond(self, fond):
         self.fond = fond
+        self._actualiser()
+
+    def actualiser(self):
         self._actualiser()
 
     def _actualiser(self):
@@ -183,7 +288,8 @@ class Vue(QWidget):
         """Tampon de la fenêtre ; une ligne et une colonne de plus couvrent les arrondis."""
         L, H = self.taille()
         if self._tampon is None or self._tampon.shape != (H + 1, L + 1):
-            self._tampon = rendu.rendre(self.image, self.ecran, self.affine(), L + 1, H + 1, self.fond)
+            self._tampon = rendu.rendre(self.image, self.ecran, self.affine(), L + 1, H + 1, self.fond,
+                                        self.reglages, self.image.marques if self.ecretage else None)
         return self._tampon
 
     def paintEvent(self, _):
@@ -201,6 +307,30 @@ class Vue(QWidget):
         image = QImage(tampon.data, w, h, 4 * w, QImage.Format_RGB32)
         image.setDevicePixelRatio(d)
         p.drawImage(QPointF(-self._frac[0] / d, -self._frac[1] / d), image)
+        if self.grille:
+            self._tracer_grille(p)
+
+    def lignes_grille(self):
+        """Abscisses et ordonnées des traits, en pixels physiques du tampon ; bords compris."""
+        (ox, oy), z, (w, h) = self.origine(), self.zoom(), self.dims()
+        def places(o, taille, n):
+            return [min(math.floor(o + z * taille * i / n), math.floor(o + z * taille + .5) - 1)
+                    for i in range(n + 1)]
+        return places(ox, w, self.colonnes), places(oy, h, self.rangees)
+
+    def _tracer_grille(self, p):
+        xs, ys = self.lignes_grille()
+        d = self.devicePixelRatioF()
+        p.scale(1 / d, 1 / d)
+        p.translate(-self._frac[0], -self._frac[1])
+        traits = [QLineF(x + .5, ys[0], x + .5, ys[-1] + 1) for x in xs]
+        traits += [QLineF(xs[0], y + .5, xs[-1] + 1, y + .5) for y in ys]
+        for couleur, largeur in ((QColor(0, 0, 0, 102), 3), (QColor(255, 255, 255, 204), 1)):
+            plume = QPen(couleur, largeur)
+            plume.setCosmetic(True)
+            plume.setCapStyle(Qt.FlatCap)
+            p.setPen(plume)
+            p.drawLines(traits)
 
     def _dire(self, p):
         marge = self.rect().adjusted(24, 24, -24, -24)
