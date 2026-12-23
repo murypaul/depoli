@@ -4,6 +4,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Ajouté
+
+- « Infos » : prise de vue (date, auteur, droits, appareil, objectif, focale, vitesse, ouverture, ISO, logiciel), lue dans l'EXIF, le XMP et l'IPTC.
+
 ### Modifié
 
 - Fenêtre de mise à jour : notes de version mises en forme.

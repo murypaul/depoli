@@ -47,6 +47,7 @@ Zoom et position sont communs. Les réglages sont liés ou propres à chaque ima
 - Contraste local avec dosage, sur un voisinage de 65 pixels d'écran.
 - Couleurs décorrélées, mesurées sur la partie visible, en fausses couleurs.
 - Histogramme des valeurs du fichier et zones écrêtées.
+- Prise de vue, dans « Infos » : date, auteur, droits, appareil, objectif, réglages et logiciel, lus dans l'EXIF, le XMP et l'IPTC.
 
 ## RTI
 

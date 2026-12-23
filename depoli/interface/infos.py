@@ -1,4 +1,6 @@
-"""Panneau « Infos » : histogramme des valeurs du fichier et caractéristiques de l'image."""
+"""Panneau « Infos » : histogramme des valeurs du fichier, caractéristiques de l'image et prise de vue."""
+import re
+
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
@@ -97,6 +99,34 @@ def lignes(image, ecran):
     return resultat
 
 
+def _table():
+    table = QGridLayout()
+    table.setHorizontalSpacing(14)
+    table.setVerticalSpacing(5)
+    table.setColumnStretch(1, 1)
+    return table
+
+
+def _remplir(table, lignes_):
+    while table.count():
+        w = table.takeAt(0).widget()
+        w.hide()
+        w.deleteLater()
+    for rang, (libelle, valeur) in enumerate(lignes_):
+        intitule = discret(libelle)
+        if libelle == textes.FICHIER:
+            v = Nom()
+            v.dire(valeur)
+            v.setToolTip(valeur)
+        else:
+            v = QLabel(re.sub(r'(\S{16})(?=\S)', '\\1\u200b', valeur))    # un long mot peut se couper
+            v.setTextFormat(Qt.PlainText)    # une métadonnée n'est jamais interprétée
+            v.setWordWrap(True)
+        v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        table.addWidget(intitule, rang, 0, Qt.AlignTop)
+        table.addWidget(v, rang, 1)
+
+
 class Infos(QScrollArea):
     def __init__(self):
         super().__init__()
@@ -114,18 +144,34 @@ class Infos(QScrollArea):
         self.ecretees = bouton(textes.ECRETEES, nom='plein_texte', coche=True)
         self.calcul = bouton(textes.CALCULER, nom='plein_texte')    # fichier dont le calcul se demande
         self.calcul.hide()
-        self.table = QGridLayout()
-        self.table.setHorizontalSpacing(14)
-        self.table.setVerticalSpacing(5)
-        self.table.setColumnStretch(1, 1)
+        self.table, self.table_prise = _table(), _table()
+        self.titre_prise = titre(textes.PRISE)
+        self.etat_prise = discret()
         for w in (titre(textes.INFOS), self.histogramme, self.calcul, self.ecretees):
             boite.addWidget(w)
         boite.addLayout(self.table)
+        boite.addWidget(self.titre_prise)
+        boite.addWidget(self.etat_prise)
+        boite.addLayout(self.table_prise)
         boite.addStretch(1)
         self.setWidget(contenu)
-        self.lignes = []
+        self.lignes, self.prise = [], []
+        self._montrer_prise(None)
 
-    def montrer(self, image, ecran):
+    def _montrer_prise(self, prise):
+        """prise : (prête, lignes ou None si illisibles), ou None sans image."""
+        prete, nouvelles = prise or (True, [])
+        self.titre_prise.setVisible(prise is not None)
+        self.etat_prise.setVisible(prise is not None and not nouvelles)
+        self.etat_prise.setText(textes.PRISE_LECTURE if not prete else
+                                textes.PRISE_ILLISIBLE if nouvelles is None else textes.PRISE_AUCUNE)
+        if (nouvelles or []) != self.prise:
+            self.prise = nouvelles or []
+            _remplir(self.table_prise, self.prise)
+
+    def montrer(self, image, ecran, prise=None):
+        """prise : ce que rend Prises.demander pour cette image."""
+        self._montrer_prise(prise)
         attente, action = '', ''
         if isinstance(image, rti.Rti):
             attente = textes.HISTOGRAMME_RTI
@@ -142,22 +188,6 @@ class Infos(QScrollArea):
         self.ecretees.setEnabled(not isinstance(image, rti.Rti))
         self.histogramme.montrer(None if image is None else image.histogramme, attente)
         nouvelles = [] if image is None else lignes(image, ecran)
-        if nouvelles == self.lignes:
-            return
-        self.lignes = nouvelles
-        while self.table.count():
-            w = self.table.takeAt(0).widget()
-            w.hide()
-            w.deleteLater()
-        for rang, (libelle, valeur) in enumerate(nouvelles):
-            intitule = discret(libelle)
-            if libelle == textes.FICHIER:
-                v = Nom()
-                v.dire(valeur)
-                v.setToolTip(valeur)
-            else:
-                v = QLabel(valeur)
-                v.setWordWrap(True)
-            v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            self.table.addWidget(intitule, rang, 0, Qt.AlignTop)
-            self.table.addWidget(v, rang, 1)
+        if nouvelles != self.lignes:
+            self.lignes = nouvelles
+            _remplir(self.table, nouvelles)

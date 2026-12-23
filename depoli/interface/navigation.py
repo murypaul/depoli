@@ -4,7 +4,7 @@ import os
 from PySide6.QtCore import QObject, Qt, Signal
 
 from depoli import textes
-from depoli.lecture import analyse, chargeur, dossier, zones
+from depoli.lecture import analyse, chargeur, dossier, prise, zones
 from depoli.lecture.erreurs import Illisible
 from depoli.orientation import DROIT
 
@@ -29,6 +29,8 @@ class Navigation(QObject):
         self.chargeur.charge.connect(self._recu, Qt.QueuedConnection)
         self.chargeur.liste.connect(self._liste, Qt.QueuedConnection)
         self.analyse = analyse.Analyse()
+        self.prises = prise.Prises()
+        self.prises.lue.connect(self.a_renseigner, Qt.QueuedConnection)
         self.lecteur = zones.Lecteur()
         self.lecteur.arrive.connect(self.zone_lue, Qt.QueuedConnection)
         vue.lecteur = self.lecteur
@@ -213,4 +215,5 @@ class Navigation(QObject):
     def arreter(self):
         self.chargeur.arreter()
         self.analyse.arreter()
+        self.prises.arreter()
         self.lecteur.arreter()

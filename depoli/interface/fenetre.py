@@ -303,7 +303,8 @@ class Fenetre(QWidget):
         self.etat.renseigner(self.vue)
         self.navigation.analyser(self.infos_ouvertes)
         if self.infos_ouvertes:
-            self.infos.montrer(self.vue.image, self.vue.ecran)
+            image = self.vue.image
+            self.infos.montrer(image, self.vue.ecran, image and self.navigation.prises.demander(image))
         self.etat.ranger(self.vue, self.width())
 
     def _analyse_faite(self, image, reussie):

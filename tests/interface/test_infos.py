@@ -164,3 +164,45 @@ def test_legende_entiere_dans_900_de_large(fenetre, qtbot, ecrire):
     souris(w.vue, QEvent.MouseMove, w.vue.rect().center(), Qt.NoButton)
     QApplication.processEvents()
     assert w.etat.legende.isVisible() and w.etat.legende.text() == textes.LEGENDE_ECRETEES
+
+
+def _prise(w, qtbot):
+    qtbot.waitUntil(lambda: w.infos.etat_prise.text() != textes.PRISE_LECTURE, timeout=5000)
+    QApplication.processEvents()
+    return dict(w.infos.prise)
+
+
+def test_e2_12_prise_de_vue(fenetre, qtbot, tmp_path, monkeypatch):
+    from depoli.lecture import prise
+
+    fils, vraie = [], prise.lire
+    monkeypatch.setattr(prise, 'lire', lambda c: (fils.append(threading.current_thread()), vraie(c))[1])
+    exif = Image.Exif()
+    exif[315], exif[33432] = '<b>Zoe</b>', 'https://exemple.org/' + 'long' * 40
+    (tmp_path / 'd').mkdir()
+    a, b = _jpeg(tmp_path / 'd' / 'a.jpg', exif=exif), _jpeg(tmp_path / 'd' / 'b.jpg')
+    w = fenetre(a)
+    assert not fils    # rien n'est lu tant que le panneau est fermé
+    touche(w, Qt.Key_I)
+    assert _prise(w, qtbot) == {'Auteur': '<b>Zoe</b>', 'Droits': exif[33432]}
+    assert w.infos.titre_prise.isVisible() and not w.infos.etat_prise.isVisible()
+    valeur = w.infos.table_prise.itemAtPosition(0, 1).widget()
+    assert valeur.textFormat() == Qt.PlainText
+    assert w.infos.widget().minimumSizeHint().width() <= w.infos.width()    # un long mot n'élargit pas le panneau
+    touche(w, Qt.Key_Right)
+    attendre(qtbot, w)
+    assert w.navigation.courant == str(b) and _prise(w, qtbot) == {}    # rien de l'image précédente
+    assert w.infos.etat_prise.isVisible() and w.infos.etat_prise.text() == textes.PRISE_AUCUNE
+    touche(w, Qt.Key_Left)
+    attendre(qtbot, w)
+    assert _prise(w, qtbot)['Auteur'] == '<b>Zoe</b>' and len(fils) == 2    # déjà lue : pas relue
+    assert threading.main_thread() not in fils
+
+
+def test_e2_12_metadonnees_illisibles_dites(fenetre, qtbot, ecrire, monkeypatch):
+    from depoli.lecture import prise
+
+    monkeypatch.setattr(prise, 'lire', lambda c: None)
+    w = fenetre(ecrire('a.png', fabrique.hasard(20, 30)))
+    touche(w, Qt.Key_I)
+    assert _prise(w, qtbot) == {} and w.infos.etat_prise.text() == textes.PRISE_ILLISIBLE
