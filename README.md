@@ -67,7 +67,7 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 Menu du clic droit, pour un TIFF de plus de 256 Mio sans pyramide. Le fichier est remplacé, sous le même nom, par le même fichier augmenté d'une pyramide :
 
 - tous les octets d'origine restent à leur place, sauf la position du premier répertoire dans l'en-tête ; pixels et métadonnées ne sont pas réécrits ;
-- date de modification, droits, attributs étendus et ACL sont repris ; la date de création ne l'est pas ;
+- date de modification, droits, attributs étendus et ACL sont repris ; la date de création ne l'est que sur un partage SMB ;
 - la somme de contrôle du fichier change ;
 - le nouveau fichier est relu et comparé avant de prendre la place de l'ancien ;
 - la place libre nécessaire est celle du fichier, plus un tiers de l'image non compressée ;

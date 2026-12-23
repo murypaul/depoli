@@ -4,6 +4,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+## [1.1.0] - 2026-12-24
+
 ### Ajouté
 
 - « Accélérer l'ouverture de ce fichier… », pour un TIFF de plus de 256 Mio sans pyramide : la pyramide s'ajoute au fichier lui-même, qui garde son nom, ses octets, sa date et ses attributs. Après une coupure, Dépoli remet l'original, propose « Terminer » ou retire le fichier provisoire. L'opération se fait en fond, après confirmation, et le nouveau fichier est comparé à l'original avant de le remplacer. Linux seulement, sur disque local ou partage SMB ; refusé sur NTFS, exFAT, FAT et les autres partages, et pour un fichier d'un partage qui porte des données annexes de Windows ou de macOS.
@@ -30,5 +32,6 @@ Première version publiée.
 - Copies : TIFF, avec ou sans réglages, en tuiles avec pyramide (au-delà de 3,9 Go, darktable ne les lit pas) ; vue dans le presse-papiers ; « Ouvrir avec… ».
 - Installation sans droits d'administration, recherche de mise à jour à la demande.
 
-[Non publié]: https://github.com/murypaul/depoli/compare/v1.0.0...HEAD
+[Non publié]: https://github.com/murypaul/depoli/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/murypaul/depoli/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/murypaul/depoli/releases/tag/v1.0.0
