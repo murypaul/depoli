@@ -160,6 +160,23 @@ def alleger(image, n):
                    profondeur=image.bits, marques=None, histogramme=None)
 
 
+def reduire(image):
+    """L'aperçu sans niveaux, deux fois plus petit."""
+    pixels = noyau.moitie(image.affichage, image.il, image.premul)
+    return replace(image, valeurs=pixels, affichage=pixels, il=couleur.TABLE_NIVEAUX, premul=True,
+                   apercu=(2 * image.apercu[0], 2 * image.apercu[1]), profondeur=image.bits)
+
+
+def ajuster(image, n, octets_maxi):
+    """Aperçu sans niveaux ramené près du niveau `n` de l'écran, puis sous `octets_maxi` ; None s'il n'y tient
+    pas."""
+    while max(image.apercu) * 2 <= 1 << n:
+        image = reduire(image)
+    while image.octets > octets_maxi and max(image.valeurs.shape[:2]) > PLUS_PETIT_NIVEAU:
+        image = reduire(image)
+    return image if image.octets <= octets_maxi else None
+
+
 def preparer_couleur(image, octets, inverse):
     """Profil, tables d'entrée et tableau à afficher."""
     gris = image.valeurs.shape[2] <= 2

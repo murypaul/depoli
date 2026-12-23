@@ -3,7 +3,10 @@
 Deux réserves. Les images complètes (`_cache`) : les affichées et leurs voisines. La réserve du dossier
 (`_allegees`) : les autres images, allégées au niveau que lit l'image entière à l'écran (la complète quand ce
 niveau est le premier). Elle se remplit dans l'ordre demandé et garde les plus proches de l'image affichée : une
-image n'est lue pour elle que si elle tient avec toutes celles qui la précèdent, donc jamais en boucle."""
+image n'est lue pour elle que si elle tient avec toutes celles qui la précèdent, donc jamais en boucle.
+
+Un long fichier non affiché n'est jamais lu en entier : la réserve n'en prend qu'un aperçu, à son rang s'il vient
+de la pyramide du fichier, après tout le reste s'il faut échantillonner ses lignes."""
 import os
 import threading
 import time
@@ -12,7 +15,7 @@ from collections import OrderedDict
 from PySide6.QtCore import Signal
 
 from depoli.lecture import dossier, fichier, memoire
-from depoli.lecture.charge import Charge, alleger
+from depoli.lecture.charge import Charge, ajuster, alleger
 from depoli.lecture.erreurs import Annule, Illisible
 from depoli.lecture.fils import Travailleur
 
@@ -38,6 +41,7 @@ class Chargeur(Travailleur):
         self.budget = budget or memoire.budget_defaut()
         self.reserve = memoire.reserve_allegees() if reserve is None else reserve
         self._lire = lire
+        self._decrire, self._apercevoir = fichier.decrire, fichier.apercevoir
         self._cache = OrderedDict()     # chemin -> Charge complète
         self._allegees = {}             # chemin -> Charge allégée, ou complète si c'est le même contenu
         self._voulus = []               # à garder complètes : courante d'abord
@@ -48,6 +52,9 @@ class Chargeur(Travailleur):
         self._courtes = set()           # images affichées en lecture dont la voisine peut suivre
         self._faits = set()             # traités depuis la dernière demande
         self._ratees = set()            # hors préchargement : illisibles, trop grandes, ou d'un autre genre
+        self._longs = set()             # fichiers longs à lire connus
+        self._sortes = {}               # long fichier -> sorte d'aperçu, lue une fois dans son en-tête
+        self._apercevant = set()        # lectures en cours qui ne prennent qu'un aperçu pour la réserve
         self._gardees = 1             # en tête de _voulus : les images affichées
         self._cible = None            # Cible de l'écran ; None : pas de réserve
         self._tailles = {}            # chemin -> octets de son image allégée
@@ -78,9 +85,12 @@ class Chargeur(Travailleur):
             presente = courante in self._cache or courante in self._allegees
             for chemin, abandon in self._en_cours.items():
                 if chemin in affichees:
+                    if chemin in self._apercevant:    # demandée : lue pour de bon, sans attendre l'aperçu
+                        abandon.set()
                     continue
                 # une voisine longue n'est plus lue ; le préchargement continue s'il ne retarde pas l'affichée
-                garde = chemin in self._courtes and (chemin in self._voulus or presente and chemin in self._rang)
+                courte = chemin in self._courtes or chemin in self._apercevant
+                garde = courte and (chemin in self._voulus or presente and chemin in self._rang)
                 if not garde:
                     abandon.set()
             if courante in self._cache:
@@ -169,7 +179,7 @@ class Chargeur(Travailleur):
         if chemin in self._cache:
             return self._cache[chemin].octets
         i = self._allegees.get(chemin)
-        if i is None:
+        if i is None or not i.niveaux and i.apercu:
             return None
         return memoire.besoin(i.largeur, i.hauteur, i.valeurs.shape[2], (i.bits + 7) // 8)
 
@@ -180,7 +190,8 @@ class Chargeur(Travailleur):
         if any(t is None and c not in self._faits for c, t in zip(affichees, tailles, strict=True)):
             if not self._allegees:
                 return memoire.a_l_aise()
-            tailles += [self._taille_entiere(c) for c in self._allegees]    # le dossier dit à quoi s'attendre
+            # le dossier dit à quoi s'attendre
+            tailles += [self._taille_entiere(c) for c in self._allegees if c not in self._longs]
         return memoire.a_l_aise(max((t for t in tailles if t is not None), default=0) + marge)
 
     # réserve du dossier, sous verrou
@@ -196,22 +207,23 @@ class Chargeur(Travailleur):
     def _convient(self, chemin):
         """Vrai si la réserve a cette image, assez fine pour l'écran."""
         image = self._allegees.get(chemin)
-        return image is not None and image.base <= self._niveau(chemin, image)
+        # d'un long fichier, ce qu'on a suffit : on ne le relit pas pour plus fin
+        return image is not None and (chemin in self._longs or image.base <= self._niveau(chemin, image))
 
     def _noter(self, chemin, image):
         """Retient ce que pèse l'image allégée, et passe au niveau plus grossier si le dossier ne tient pas (E15.5).
         Le choix ne se défait pas tant que la cible reste : pas de va-et-vient."""
         dossier_ = os.path.dirname(chemin)
         self._tailles[chemin] = alleger(image, self._niveau(chemin, image)).octets
-        if dossier_ in self._grossiers:
+        if dossier_ in self._grossiers or chemin in self._longs:    # le poids moyen est celui des autres
             return
-        pesees = [t for c, t in self._tailles.items() if os.path.dirname(c) == dossier_]
-        total = sum(c not in self._ratees for c in self._rang)
+        pesees = self._pesees(dossier_)
+        total = sum(c not in self._ratees and c not in self._longs for c in self._rang)
         attendu = sum(pesees) / len(pesees) * total if len(pesees) >= min(3, total) else sum(pesees)
         if attendu <= self.reserve:
             return
         self._grossiers.add(dossier_)
-        for c in [c for c in self._tailles if os.path.dirname(c) == dossier_]:
+        for c in [c for c in self._tailles if os.path.dirname(c) == dossier_ and c not in self._longs]:
             del self._tailles[c]
         for c, i in list(self._allegees.items()):
             if os.path.dirname(c) == dossier_:
@@ -219,14 +231,38 @@ class Chargeur(Travailleur):
                     self._allegees[c] = alleger(i, self._niveau(c, i))
                 self._tailles[c] = self._allegees[c].octets
 
+    def _pesees(self, dossier_):
+        return [t for c, t in self._tailles.items() if os.path.dirname(c) == dossier_ and c not in self._longs]
+
+    def _quart(self):
+        return self.reserve // 4    # ce qu'un long fichier peut prendre à lui seul (E16.4)
+
     def _ranger(self, chemin, image):
         """Met l'image dans la réserve, allégée ; en retire les plus éloignées de l'affichée au-delà du plafond."""
         if not self._allegeable(image):
             return
         self._noter(chemin, image)
-        self._allegees[chemin] = alleger(image, self._niveau(chemin, image))
+        n = self._niveau(chemin, image)
+        allegee = alleger(image, n)
+        if chemin in self._longs:
+            while allegee.octets > self._quart() and n < image.base + len(image.niveaux) - 1:
+                n += 1
+                allegee = alleger(image, n)
+            if allegee.octets > self._quart():
+                return
+        self._allegees[chemin] = allegee
+        self._borner()
+
+    def _echantillonnee(self, chemin):
+        """Vrai si la réserve n'a, ou n'aura, de cette image que des lignes échantillonnées."""
+        image = self._allegees.get(chemin)
+        return self._sortes.get(chemin) == 'echantillon' and not (image is not None and image.niveaux)
+
+    def _borner(self):
+        """Retire de la réserve, au-delà du plafond, les échantillons puis les plus éloignées de l'affichée."""
         total = sum(i.octets for i in self._allegees.values())
-        loin = sorted(self._allegees, key=lambda c: self._rang.get(c, len(self._rang)), reverse=True)
+        loin = sorted(self._allegees, reverse=True,
+                      key=lambda c: (self._echantillonnee(c), self._rang.get(c, len(self._rang))))
         for c in loin:
             if total <= self.reserve:
                 break
@@ -243,21 +279,27 @@ class Chargeur(Travailleur):
             return None
         if not self._a_l_aise(MARGE_MEMOIRE):
             return None
-        pris = sum(i.octets for c, i in self._allegees.items() if c in self._voulus)
-        for chemin in self._suite:
-            if chemin in self._cache or chemin in self._ratees or not _prechargeable(chemin):
-                continue
-            if self._convient(chemin):
-                pris += self._allegees[chemin].octets
-                continue
-            dossier_ = os.path.dirname(chemin)
-            pesees = [t for c, t in self._tailles.items() if os.path.dirname(c) == dossier_]
-            taille = self._tailles.get(chemin) or (sum(pesees) // len(pesees) if pesees else 0)
-            if chemin in self._en_cours:
-                pris += taille
-                continue
-            # les plus proches d'abord : la première qui ne tient pas arrête le préchargement
-            return chemin if pris + taille <= self.reserve else None
+        longues = [c for c in self._voulus[self._gardees:] if c in self._longs]
+        candidats = longues + self._suite
+        pris = sum(i.octets for c, i in self._allegees.items() if c in self._voulus and c not in longues)
+        for echantillons in (False, True):    # les échantillons, après tout le reste du dossier
+            for chemin in candidats:
+                if chemin in self._cache or chemin in self._ratees or not _prechargeable(chemin):
+                    continue
+                if self._echantillonnee(chemin) != echantillons:
+                    continue
+                if self._convient(chemin):
+                    pris += self._allegees[chemin].octets
+                    continue
+                taille = self._tailles.get(chemin)
+                if taille is None:
+                    pesees = [] if chemin in self._longs else self._pesees(os.path.dirname(chemin))
+                    taille = sum(pesees) // len(pesees) if pesees else 0
+                if chemin in self._en_cours:
+                    pris += taille
+                    continue
+                # les plus proches d'abord : la première qui ne tient pas arrête le préchargement
+                return chemin if pris + taille <= self.reserve else None
         return None
 
     def _suivant(self):
@@ -271,6 +313,8 @@ class Chargeur(Travailleur):
         for rang, chemin in enumerate(self._voulus):
             if chemin in self._faits or chemin in self._en_cours:
                 continue
+            if rang >= self._gardees and chemin in self._longs and chemin not in self._cache:
+                continue    # la réserve n'en prendra qu'un aperçu
             allegee = self._allegees.get(chemin)
             if allegee is not None and reste > 0:
                 retard = reste
@@ -292,7 +336,7 @@ class Chargeur(Travailleur):
         elif attendues:    # l'image demandée passe avant tout le préchargement
             return None, retard
         # une voisine en lecture a tout le débit : lue à deux, elle arriverait deux fois plus tard
-        if any(c in self._voulus for c in self._en_cours):
+        if any(c in self._voulus and c not in self._apercevant for c in self._en_cours):
             return None, retard
         return self._a_precharger(), retard
 
@@ -343,12 +387,17 @@ class Chargeur(Travailleur):
             resultat, saute = None, False
             try:
                 longue = self._taille(chemin) >= fichier.LONG
-                if not longue:
-                    with self._verrou:
+                with self._verrou:
+                    if longue:
+                        self._longs.add(chemin)
+                    else:
                         self._courtes.add(chemin)
                         self._verrou.notify_all()
-                # une voisine longue à lire n'est pas préchargée : elle occuperait le réseau
+                # un long fichier non affiché n'est jamais lu en entier (E16.5)
                 saute = voisine and longue
+                if saute and connue is None:
+                    self._prendre_apercu(chemin, abandon)
+                    continue
                 if not saute and (connue is None or self._perimee(connue)):
                     resultat = self._lire(chemin, abandon)
             except Annule:
@@ -382,6 +431,36 @@ class Chargeur(Travailleur):
             if utile and voulue and resultat is not None and not self._arret:
                 self.charge.emit(chemin, resultat)
 
+    def _prendre_apercu(self, chemin, abandon):
+        """Lit, pour la réserve seulement, l'aperçu d'un long fichier ; puis clôt la lecture en cours."""
+        with self._verrou:
+            connue, cible, quart = self._sortes.get(chemin), self._cible, self._quart()
+            self._apercevant.add(chemin)
+        sorte, image, differe = connue, None, False
+        try:
+            if cible is not None and _prechargeable(chemin):
+                entete, sorte = self._decrire(chemin)
+                # un échantillon attend que le reste du dossier soit pris : ici, seul son en-tête a été lu
+                differe = sorte == 'echantillon' and connue is None
+                if sorte is not None and not differe:
+                    image = self._apercevoir(entete, abandon)
+                    if image is not None:
+                        image = ajuster(image, cible.niveau(image.largeur, image.hauteur), quart)
+        except Exception:    # un échec se tait : il sera dit quand l'image sera affichée
+            image = None
+        with self._verrou:
+            del self._en_cours[chemin]
+            self._apercevant.discard(chemin)
+            if not abandon.is_set() and not self._arret:
+                self._sortes[chemin] = sorte
+                if image is None and not differe:
+                    self._ratees.add(chemin)
+                elif image is not None and chemin in self._rang and chemin not in self._cache:
+                    self._tailles[chemin] = image.octets
+                    self._allegees[chemin] = image
+                    self._borner()
+            self._verrou.notify_all()
+
     @staticmethod
     def _perimee(image):
         try:
@@ -405,6 +484,9 @@ class Chargeur(Travailleur):
                     self._a_lister.remove(chemin)
             if encore and not self._arret:
                 self.liste.emit(chemin, images)
+                longs = {c for c in images if _prechargeable(c) and self._taille(c) >= fichier.LONG}
+                with self._verrou:    # le poids moyen du dossier les laisse de côté
+                    self._longs |= longs
 
 
 def _prechargeable(chemin):

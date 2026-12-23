@@ -95,7 +95,15 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 
 **Lecture complète** d'une allégée affichée, et de ses voisines : après 150 ms sans changement d'image (`chargeur.DELAI`). Une image absente de la mémoire est lue sans délai. Une lecture pour l'image affichée abandonne les lectures de la suite ; pendant l'attente, une seule lecture de la suite reste permise. Tant qu'une voisine se lit, aucune lecture de la suite ne commence.
 
-**Hors préchargement** : fichiers de 256 Mio et plus, images lues par zones, RTI. Un fichier illisible est passé sous silence ; le message vient quand on l'affiche. Mémoire faible : réserve rendue, reprise au changement d'image suivant.
+**Longs fichiers** (256 Mio et plus). Non affiché, un long fichier n'est jamais lu en entier : la réserve n'en prend qu'un aperçu, `fichier.decrire` (en-tête seul) puis `fichier.apercevoir`, les mêmes que l'aperçu d'une ouverture.
+
+- TIFF avec pyramide : un niveau du fichier, à son rang dans l'ordre ci-dessus.
+- TIFF sans pyramide : des lignes échantillonnées (`Plan.echantillonner`), après tout le reste du dossier ; retirées les premières quand la place manque.
+- Autre format, ou TIFF sans aperçu possible : rien.
+
+L'aperçu (`apercu` sans `niveaux`) est réduit vers le niveau de l'écran, puis sous le quart de la réserve (`charge.ajuster`), sinon abandonné. Son poids n'entre pas dans le poids moyen du dossier. Affiché, il est suivi de l'ouverture ordinaire (image entière, ou lecture par zones) après 150 ms. Un long fichier quitté reste en réserve allégé, sous le même quart.
+
+**Hors préchargement** : images lues par zones (hors aperçu d'un long fichier), RTI. Un fichier illisible est passé sous silence ; le message vient quand on l'affiche. Mémoire faible : réserve rendue, reprise au changement d'image suivant.
 
 ## Outils d'analyse
 

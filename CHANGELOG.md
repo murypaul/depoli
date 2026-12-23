@@ -7,6 +7,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Ajouté
 
 - Préchargement du dossier : ouvrir une image suffit, les autres se préparent en mémoire en version réduite à la taille de l'écran. Passer de l'une à l'autre ne demande plus de lecture ; l'image complète remplace l'« Aperçu » dès que le défilement s'arrête.
+- Fichiers de plus de 256 Mio : un aperçu TIFF se prépare aussi, tiré de la pyramide du fichier ou, à défaut, d'un échantillon de ses lignes.
 
 ### Modifié
 

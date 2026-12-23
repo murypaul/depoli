@@ -1,6 +1,7 @@
 """Lecture d'un fichier en image. Appelé hors du fil de l'interface."""
 import logging
 import os
+from typing import NamedTuple
 
 from PIL import Image
 
@@ -35,19 +36,102 @@ def _lire_octets(chemin, annule):
 
 
 # TIFF long à lire ou plus grand que le budget : page par page, sans tout lire d'abord
+def _reduite(plans):
+    """Rang du niveau du fichier qui sert d'aperçu, ou None."""
+    petits = [m for m, p in plans.items() if m and 1024 <= max(p.largeur, p.hauteur) <= 2 * 4096]
+    return max(petits) if petits else None
+
+
+def _sorte(plans):
+    """Aperçu que le fichier permet vite : 'pyramide', 'echantillon' (des lignes du fichier) ou None."""
+    if _reduite(plans) is not None:
+        return 'pyramide'
+    plein = plans[0]
+    return None if plein.tuile or plein.separe or plein.sh > 64 else 'echantillon'
+
+
 def _apercu(plans, fd, orientation, annule):
     """(valeurs dans le repère du fichier, ex, ey) affichés, ou None si le fichier n'en permet pas vite."""
-    plein = plans[0]
-    petits = [m for m, p in plans.items() if m and 1024 <= max(p.largeur, p.hauteur) <= 2 * 4096]
-    if petits:
-        m = max(petits)
-        p = plans[m]
-        return p.lire(fd, 0, 0, p.largeur, p.hauteur, annule), 1 << m, 1 << m
-    if plein.tuile or plein.separe or plein.sh > 64:
+    sorte = _sorte(plans)
+    if sorte is None:
         return None
+    if sorte == 'pyramide':
+        m = _reduite(plans)
+        p = plans[m]
+        memoire.exiger(memoire.besoin(p.largeur, p.hauteur, p.canaux, p.dtype.itemsize), annule)
+        return p.lire(fd, 0, 0, p.largeur, p.hauteur, annule), 1 << m, 1 << m
     lignes, colonnes = (3, 4, 6, 7), (2, 3, 7, 8)    # orientations qui retournent les lignes, les colonnes
-    a, pas_l, pas_c = plein.echantillonner(fd, orientation in lignes, orientation in colonnes, annule)
+    a, pas_l, pas_c = plans[0].echantillonner(fd, orientation in lignes, orientation in colonnes, annule)
     return (a, pas_l, pas_c) if couchee(orientation) else (a, pas_c, pas_l)
+
+
+class Entete(NamedTuple):
+    """Ce que dit l'en-tête d'un TIFF ouvert par son chemin ; aucun pixel lu."""
+    chemin: str
+    taille: int               # octets du fichier
+    plans: dict               # {m : Plan de la page réduite 2^m fois}
+    profil: bytes
+    alpha: int
+    inverse: bool
+    genre: tuple
+    champs: dict              # ceux de Charge
+
+
+def _entete(tif, chemin, etat):
+    page = tif.pages.first
+    couleurs, alpha = formats.controler(page, etat.st_size)
+    canaux = couleurs + bool(alpha)
+    orientation, profil, genre = formats.en_tete(page)
+    orientation = valide(orientation)
+    plans = {0: segments.Plan(page, canaux)}
+    for m, reduite in sorted(formats.niveaux_fichier(tif).items()):
+        if formats.decoupee(reduite):
+            formats.controler(reduite, etat.st_size)
+            plans[m] = segments.Plan(reduite, canaux)
+    format_, compression, resolution = genre
+    if resolution and couchee(orientation):
+        resolution = resolution[::-1]
+    champs = dict(orientation=orientation, pages=len(tif.pages), premul=alpha == 1,
+                  signature=(etat.st_mtime_ns, etat.st_size), format=format_, compression=compression,
+                  resolution=resolution)
+    return Entete(chemin, etat.st_size, plans, profil, alpha, page.photometric.name == 'MINISWHITE', genre, champs)
+
+
+def _charge_apercu(entete, fd, annule):
+    """Aperçu d'un long fichier, en Charge sans niveaux, ou None."""
+    orientation = entete.champs['orientation']
+    apercu = _apercu(entete.plans, fd, orientation, annule)
+    if apercu is None:
+        return None
+    a, ex, ey = apercu
+    taille = (entete.plans[0].largeur, entete.plans[0].hauteur)
+    if couchee(orientation):
+        taille = taille[::-1]
+    image = Charge(entete.chemin, orienter(a, orientation), taille=taille, apercu=(ex, ey), **entete.champs)
+    preparer_couleur(image, entete.profil, entete.inverse)
+    return image
+
+
+def decrire(chemin):
+    """(Entete, sorte d'aperçu) d'un TIFF, sans lire ses pixels ; (None, None) pour un autre fichier."""
+    import tifffile
+
+    etat = os.stat(chemin)
+    with open(chemin, 'rb') as f:
+        if f.read(4) not in formats.SIGNATURES_TIFF:
+            return None, None
+    with tifffile.TiffFile(chemin) as tif:
+        entete = _entete(tif, chemin, etat)
+    return entete, _sorte(entete.plans)
+
+
+def apercevoir(entete, annule=None):
+    """L'aperçu seul d'un long fichier : seuls ses segments sont lus."""
+    fd = os.open(entete.chemin, os.O_RDONLY)
+    try:
+        return _charge_apercu(entete, fd, annule)
+    finally:
+        os.close(fd)
 
 
 def _tiff_direct(chemin, annule):
@@ -55,29 +139,16 @@ def _tiff_direct(chemin, annule):
     import tifffile
 
     etat = os.stat(chemin)
-    signature = (etat.st_mtime_ns, etat.st_size)
     with tifffile.TiffFile(chemin) as tif:
         page = tif.pages.first
-        pages = len(tif.pages)
         zonable = formats.zonable(tif, etat.st_size, annule)
-        couleurs, alpha = formats.controler(page, etat.st_size)
-        canaux = couleurs + bool(alpha)
-        orientation, profil, genre = formats.en_tete(page)
-        orientation = valide(orientation)
-        inverse = page.photometric.name == 'MINISWHITE'
+        entete = _entete(tif, chemin, etat)
+        canaux = entete.plans[0].canaux
+        orientation = entete.champs['orientation']
         besoin = memoire.besoin(page.imagewidth, page.imagelength, canaux, page.bitspersample // 8)
         if orientation != 1:
             besoin += page.imagewidth * page.imagelength * canaux * page.bitspersample // 8
-        plans = {0: segments.Plan(page, canaux)}
-        for m, reduite in sorted(formats.niveaux_fichier(tif).items()):
-            if formats.decoupee(reduite):
-                formats.controler(reduite, etat.st_size)
-                plans[m] = segments.Plan(reduite, canaux)
-    format_, compression, resolution = genre
-    if resolution and couchee(orientation):
-        resolution = resolution[::-1]
-    champs = dict(orientation=orientation, pages=pages, premul=alpha == 1, signature=signature, format=format_,
-                  compression=compression, resolution=resolution)
+    plans, champs, profil, inverse = entete.plans, entete.champs, entete.profil, entete.inverse
     if zonable:
         image = zones.ImageZones(chemin, plans, formats.budget(annule), annule, **champs)
         preparer_couleur(image, profil, inverse)
@@ -92,20 +163,15 @@ def _tiff_direct(chemin, annule):
     try:
         publier = getattr(annule, 'publier', None)
         if publier and etat.st_size >= LONG:
-            apercu = _apercu(plans, fd, orientation, annule)
-            if apercu:
-                a, ex, ey = apercu
-                taille = (plans[0].largeur, plans[0].hauteur)
-                if couchee(orientation):
-                    taille = taille[::-1]
-                image = Charge(chemin, orienter(a, orientation), taille=taille, apercu=(ex, ey), **champs)
-                preparer_couleur(image, profil, inverse)
+            image = _charge_apercu(entete, fd, annule)
+            if image is not None:
                 publier(image)
         plein = plans[0]
         a = plein.lire(fd, 0, 0, plein.largeur, plein.hauteur, annule)
     finally:
         os.close(fd)
-    return construire(chemin, a, orientation, profil, pages, alpha, inverse, genre, signature, annule)
+    return construire(chemin, a, orientation, profil, champs['pages'], entete.alpha, inverse, entete.genre,
+                      champs['signature'], annule)
 
 
 def _trop_grand(image, besoin, pyramide):

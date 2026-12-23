@@ -272,7 +272,8 @@ def test_e15_9_non_precharges(fenetre, ecrire, ptm, monkeypatch, tmp_path):
     lire = Lire()
     w = fenetre(petit.parent / 'b.tif', lire=lire)
     assert 'd.tif' not in lire.lus and 'z.ptm' not in lire.lus
-    assert w.navigation.chargeur.prechargee(str(long_)) is None
+    d = w.navigation.chargeur.prechargee(str(long_))
+    assert d.apercu and not d.niveaux    # un long fichier : un aperçu, jamais lui-même (E16)
 
 
 def test_e15_9_lue_par_zones(fenetre, qtbot, ecrire, monkeypatch):
