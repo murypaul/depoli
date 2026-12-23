@@ -2,13 +2,49 @@
 import threading
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout
+from PySide6.QtGui import QImage, QTextBlockFormat, QTextCursor, QTextDocument, QTextFormat
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QTextEdit, QVBoxLayout
 
 import depoli
 from depoli import miseajour, textes
 from depoli.interface import bureau
 from depoli.interface.widgets import bouton, discret, titre
 from depoli.lecture.erreurs import Annule
+
+
+class Notes(QTextEdit):
+    """Notes de version mises en forme (Markdown). Elles viennent du réseau : le HTML s'affiche tel quel, aucune
+    image n'est chargée et les liens ne s'ouvrent pas."""
+
+    def __init__(self):
+        super().__init__()
+        self.setReadOnly(True)
+        self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+    def loadResource(self, genre, adresse):
+        vide = QImage(1, 1, QImage.Format_ARGB32)    # sans réponse, Qt lirait lui-même un fichier local
+        vide.fill(0)
+        return vide
+
+    def montrer(self, texte):
+        document = self.document()
+        document.setIndentWidth(20)
+        document.setDocumentMargin(10)
+        document.setMarkdown(texte, QTextDocument.MarkdownFeature.MarkdownDialectGitHub
+                             | QTextDocument.MarkdownFeature.MarkdownNoHTML)
+        bloc = document.begin()
+        while bloc.isValid():
+            curseur, forme = QTextCursor(bloc), QTextBlockFormat()
+            if bloc.blockFormat().headingLevel():
+                curseur.select(QTextCursor.BlockUnderCursor)
+                lettres = curseur.charFormat()
+                lettres.setProperty(QTextFormat.FontSizeAdjustment, 1)    # discret, quel que soit le niveau
+                curseur.setCharFormat(lettres)
+            forme.setTopMargin(10 if bloc.blockFormat().headingLevel() and bloc.position() else 0)
+            forme.setBottomMargin(6)
+            curseur.mergeBlockFormat(forme)
+            bloc = bloc.next()
+        self.moveCursor(QTextCursor.Start)
 
 
 class MiseAJour(QDialog):
@@ -31,8 +67,7 @@ class MiseAJour(QDialog):
         self.message.setWordWrap(True)
         self.message.setTextFormat(Qt.PlainText)
         self.message.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.notes = QPlainTextEdit()    # texte brut : rien n'est interprété
-        self.notes.setReadOnly(True)
+        self.notes = Notes()
         self.notes.setMinimumHeight(180)
         self.adresse = discret()
         self.adresse.setTextFormat(Qt.PlainText)
@@ -143,7 +178,7 @@ class MiseAJour(QDialog):
             return
         clone = miseajour.installation() is None
         self._dire('connue', textes.MAJ_DISPONIBLE.format(v.numero, depoli.__version__))
-        self.notes.setPlainText(v.notes)
+        self.notes.montrer(v.notes)
         self.notes.setVisible(bool(v.notes))
         self.adresse.setText(v.page)
         self.adresse.setVisible(clone)

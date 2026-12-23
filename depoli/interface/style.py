@@ -51,7 +51,7 @@ QWidget#segment { background: #1e1e1e; border-radius: 8px; }
 QLabel#mention { background: #262626; border-radius: 6px; padding: 3px 8px; }
 QLineEdit { background: #1e1e1e; color: #ededed; border: 1px solid #464646; border-radius: 6px; padding: 4px 6px; }
 QLineEdit:focus { border-color: #d0d0d0; }
-QPlainTextEdit { background: #1e1e1e; color: #ededed; border: 1px solid #464646; border-radius: 6px; }
+QTextEdit { background: #1e1e1e; color: #ededed; border: 1px solid #464646; border-radius: 6px; }
 QWidget#etiquette { background: #262626; border: 2px solid #262626; border-radius: 8px; }
 QWidget#etiquette[actif="true"] { border-color: #d0d0d0; }
 QWidget#etiquette QPushButton { font-size: 13px; min-height: 22px; padding: 1px 6px; }

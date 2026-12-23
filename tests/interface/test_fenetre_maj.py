@@ -65,13 +65,33 @@ def test_e11_04_a_jour(fenetre, qtbot, monkeypatch, numero):
     assert d.message.text() == 'Dépoli est à jour (1.0.0)' and not d.action.isVisible()
 
 
-def test_e11_04_version_disponible_notes_en_texte_brut(fenetre, qtbot, monkeypatch, tmp_path):
+def test_e11_04_version_disponible_html_des_notes_en_texte_brut(fenetre, qtbot, monkeypatch, tmp_path):
     notes = '<img src="https://exemple.org/x"><b>gras</b>'
     d = boite(fenetre, qtbot, monkeypatch, faux.ouvreur(faux.publication(notes=notes))[0], app=tmp_path)
     attendre_phase(qtbot, d, 'connue')
     assert d.message.text() == 'Version 1.1.0 disponible (installée : 1.0.0)'
     assert d.notes.toPlainText() == notes and d.action.text() == 'Mettre à jour' and d.action.isVisible()
     assert d.message.textFormat() == Qt.PlainText
+
+
+def test_e11_04_notes_mises_en_forme_sans_rien_charger(fenetre, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtGui import QImage
+
+    image = tmp_path / 'x.png'
+    QImage(300, 300, QImage.Format_RGB32).save(str(image))
+    ouvertes = []
+    monkeypatch.setattr(bureau, 'ouvrir_adresse', ouvertes.append)
+    notes = (f'### Ajouté\n\n- **Un** `code`\n- Deux\n\n![i]({image}) '
+             '![j](https://exemple.org/x.png) [lien](https://exemple.org)')
+    d = boite(fenetre, qtbot, monkeypatch, faux.ouvreur(faux.publication(notes=notes))[0], app=tmp_path)
+    attendre_phase(qtbot, d, 'connue')
+    document = d.notes.document()
+    d.notes.grab()
+    lignes = d.notes.toPlainText().splitlines()
+    assert lignes[:3] == ['Ajouté', 'Un code', 'Deux'] and 'lien' in lignes[3]
+    assert document.begin().blockFormat().headingLevel() == 3 and document.begin().next().textList()
+    assert document.size().height() < 250    # aucune image à sa taille
+    assert not d.notes.textInteractionFlags() & Qt.LinksAccessibleByMouse and not ouvertes
 
 
 def test_e11_04_clone_l_adresse_au_lieu_de_la_mise_a_jour(fenetre, qtbot, monkeypatch):

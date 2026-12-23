@@ -202,7 +202,7 @@ La nouvelle version est construite à côté, essayée (compilation, import, dé
 
 La mise à jour lit `releases/latest` sur l'API de GitHub (User-Agent `depoli`, sans version). Elle exige l'archive `depoli-X.Y.Z.tar.gz` jointe à la version, sur un hôte de GitHub, dont la somme SHA-256 égale le champ `digest`. L'archive n'admet que fichiers et dossiers sous `depoli-X.Y.Z/`. Son `installer.sh` est ensuite lancé ; sa sortie va dans `~/.local/state/depoli/mise-a-jour.log`. Si les dépendances ont changé, `pip` les prend sur PyPI ; `pip` envoie à PyPI sa propre description du système. `INSTALLATION` absent (clone) : recherche seulement.
 
-Publier : `CHANGELOG.md` (Keep a Changelog) daté, numéro dans `depoli/__init__.py` (Semantic Versioning), commit, étiquette `vX.Y.Z`, `outils/archive.sh`, puis joindre l'archive à la version GitHub, avec les notes de `outils/notes.sh`. Les notes de version s'affichent en texte brut.
+Publier : `CHANGELOG.md` (Keep a Changelog) daté, numéro dans `depoli/__init__.py` (Semantic Versioning), commit, étiquette `vX.Y.Z`, `outils/archive.sh`, puis joindre l'archive à la version GitHub, avec les notes de `outils/notes.sh`. Les notes de version s'affichent en Markdown mis en forme ; leur HTML reste du texte, aucune image n'est chargée, les liens ne s'ouvrent pas.
 
 ## RTI
 

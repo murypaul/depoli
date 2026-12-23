@@ -4,6 +4,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Modifié
+
+- Fenêtre de mise à jour : notes de version mises en forme.
+
 ## [1.1.0] - 2026-12-24
 
 ### Ajouté
