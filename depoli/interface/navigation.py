@@ -182,6 +182,13 @@ class Navigation(QObject):
                 self.chargeur.lister(chemin)
                 break
 
+    def relire(self, fichier):
+        """Le fichier a été remplacé : s'il est affiché, il est relu, zoom, position et réglages gardés."""
+        self.chargeur.oublier(fichier)
+        if fichier in [self.chemins[k] for k in self.vue.cotes()]:
+            self.demander()
+        self.relister(fichier)
+
     def abandonner(self):
         """Arrête les lectures et calculs des images qui ne sont plus à l'écran."""
         montrees = [i for i in self.vue.images if i is not None]

@@ -35,7 +35,7 @@ class Flottants(QObject):
             b.resize(46, 78)
             b.hide()
         self._creer_pastille()
-        self.avis = Avis(vue, lambda: fenetre.copies.ecriture.annuler())
+        self.avis = Avis(vue, lambda: fenetre.annuler_ecriture())
         self._creer_grille()
         self.lampe = Lampe(vue)
         self.analyse = Panneau(vue)
@@ -48,7 +48,10 @@ class Flottants(QObject):
         self.b_rapide = bouton(textes.COPIE_MENU, lambda: fenetre.copies.ouvrir(), nom='plein_texte')
         self.b_rapide.setParent(vue)
         self.b_rapide.setCursor(Qt.ArrowCursor)
-        for w in (self.puce, self.pas, self.lampe, self.analyse, self.mention, self.b_rapide):
+        self.b_accelerer = bouton(textes.ACCELERER_MENU, lambda: fenetre.acceleration.ouvrir(), nom='plein_texte')
+        self.b_accelerer.setParent(vue)
+        self.b_accelerer.setCursor(Qt.ArrowCursor)
+        for w in (self.puce, self.pas, self.lampe, self.analyse, self.mention, self.b_rapide, self.b_accelerer):
             flottant(w)
             w.hide()
         for w in (vue, self.puce, self.pas, self.avis, self.lampe, self.analyse):
@@ -109,6 +112,8 @@ class Flottants(QObject):
         self.mention.setVisible(bool(mentions) and plein)
         self.pas.setVisible(v.ref is not None and v.grille and not plein)
         self.b_rapide.setVisible(v.hors[v.actif] is not None and self.fenetre.copies.possible())
+        # sous un fichier trop grand pour s'afficher : la pyramide ajoutée le montrerait aussi
+        self.b_accelerer.setVisible(v.hors[v.actif] is not None and self.fenetre.acceleration.possible())
 
     def placer(self):
         v = self.vue
@@ -120,6 +125,9 @@ class Flottants(QObject):
         self.b_rapide.adjustSize()
         cote = v.rect_cote(v.actif) if v.mode else v.rect()
         self.b_rapide.move(round(cote.x() + (cote.width() - self.b_rapide.width()) / 2), round(cote.center().y()) + 62)
+        self.b_accelerer.adjustSize()
+        self.b_accelerer.move(round(cote.x() + (cote.width() - self.b_accelerer.width()) / 2),
+                              self.b_rapide.y() + self.b_rapide.height() + 8)
         self.lampe.adjustSize()
         self.lampe.move(v.width() - self.lampe.width() - 12, 12)
         self.analyse.adjustSize()

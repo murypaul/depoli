@@ -228,20 +228,23 @@ class Avis(QWidget):
         self.texte = QLabel()
         self.annuler = bouton(textes.COPIE_ANNULER, annuler)
         self.fermer = bouton(textes.FERMER, self.hide)
+        self.terminer = bouton(textes.TERMINER, lambda: None)    # original resté à côté (E17.14)
         boite = QHBoxLayout(self)
         boite.setContentsMargins(12, 3, 4, 3)
         boite.addWidget(self.texte)
         boite.addWidget(self.annuler)
+        boite.addWidget(self.terminer)
         boite.addWidget(self.fermer)
         self.minuterie = QTimer(self)
         self.minuterie.setSingleShot(True)
         self.minuterie.timeout.connect(self.hide)
         self.hide()
 
-    def dire(self, texte, en_cours=False, bref=False):
+    def dire(self, texte, en_cours=False, bref=False, terminer=False):
         self.minuterie.stop()
         self.texte.setText(texte)
         self.annuler.setVisible(en_cours)
+        self.terminer.setVisible(terminer)
         self.fermer.setVisible(not en_cours and not bref)
         self.layout().setContentsMargins(12, 3, 4 if en_cours or not bref else 12, 3 if en_cours or not bref else 8)
         self.show()
@@ -260,6 +263,7 @@ class Enregistrement(QObject):
         super().__init__(fenetre)
         self.fenetre, self.vue = fenetre, vue
         self.dialogue = None
+        self.autre_ecriture = lambda: False    # jamais deux écritures à la fois
         self.ecriture = Ecriture()
         self.ecriture.fini.connect(self._finie, Qt.QueuedConnection)
         self.ecriture.avance.connect(self._avancee, Qt.QueuedConnection)
@@ -271,7 +275,7 @@ class Enregistrement(QObject):
         return self.vue.image or self.vue.hors[self.vue.actif]
 
     def possible(self):
-        return not copie.empeche(self._image()) and not self.ecriture.occupe()
+        return not copie.empeche(self._image()) and not self.ecriture.occupe() and not self.autre_ecriture()
 
     def ouvrir(self):
         """Dialogue pour l'image du côté actif."""
@@ -290,7 +294,7 @@ class Enregistrement(QObject):
 
     def _lancer(self):
         d = self.dialogue
-        if self.ecriture.occupe():
+        if self.ecriture.occupe() or self.autre_ecriture():
             return
         self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
         self.ecriture.lancer(d.image, d.destination, *d.choix(), d.c_rapide.isChecked())

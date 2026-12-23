@@ -1,7 +1,10 @@
-"""Enregistrer une copie : le seul module qui écrit un fichier.
+"""Enregistrer une copie : un nouveau fichier.
 
 Fichier provisoire créé en exclusivité dans le dossier d'arrivée, relu, puis mis en place sans jamais
-écraser. Aucun chemin existant n'est ouvert en écriture."""
+écraser. Aucun chemin existant n'est ouvert en écriture.
+
+Seul autre écrivain de fichiers d'images : acceleration.py, qui écrit de la même façon un fichier neuf, et
+remplacement.py, seul à remplacer un fichier de l'opérateur."""
 import errno
 import math
 import os
@@ -385,12 +388,16 @@ class _Reductions:
     def _vider(self, m):
         bloc = np.concatenate(self.attente[m])
         self.attente[m] = []
-        for somme, octets in _tuiles(self._codes(bloc), self.ouvriers, self.annule):
+        self._deposer(m, self._codes(bloc))
+        if m + 1 < len(self.attente):
+            self._recevoir(m + 1, noyau.moitie(bloc, couleur.TABLE_NIVEAUX, True))
+
+    def _deposer(self, m, codes):
+        """Garde les tuiles d'une rangée du niveau m + 1."""
+        for somme, octets in _tuiles(codes, self.ouvriers, self.annule):
             self.places[m].append((self.reserve.seek(0, os.SEEK_END), len(octets)))
             self.reserve.write(octets)
             self.sommes[m].append(somme)
-        if m + 1 < len(self.attente):
-            self._recevoir(m + 1, noyau.moitie(bloc, couleur.TABLE_NIVEAUX, True))
 
     def _codes(self, bloc):
         """Racine de la lumière, multipliée par l'alpha, vers les codes du fichier."""

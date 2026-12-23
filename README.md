@@ -4,7 +4,7 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 
 ![Deux monnaies comparées côte à côte](docs/captures/comparaison.png)
 
-Les fichiers ouverts ne sont jamais modifiés. Dépoli n'envoie aucune donnée et ne se connecte à GitHub que pour une recherche de mise à jour, à la demande.
+Les fichiers ouverts ne sont pas modifiés, sauf à la demande pour « Accélérer l'ouverture de ce fichier ». Dépoli n'envoie aucune donnée et ne se connecte à GitHub que pour une recherche de mise à jour, à la demande.
 
 ## Formats
 
@@ -61,6 +61,24 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 - Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage.
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.
+
+## Accélérer l'ouverture d'un fichier
+
+Menu du clic droit, pour un TIFF de plus de 256 Mio sans pyramide. Le fichier est remplacé, sous le même nom, par le même fichier augmenté d'une pyramide :
+
+- tous les octets d'origine restent à leur place, sauf la position du premier répertoire dans l'en-tête ; pixels et métadonnées ne sont pas réécrits ;
+- date de modification, droits, attributs étendus et ACL sont repris ; la date de création ne l'est pas ;
+- la somme de contrôle du fichier change ;
+- le nouveau fichier est relu et comparé avant de prendre la place de l'ancien ;
+- la place libre nécessaire est celle du fichier, plus un tiers de l'image non compressée ;
+- refusé sur un partage réseau et sur un disque NTFS, exFAT ou FAT : certaines données du fichier n'y sont pas visibles, leur conservation n'est pas garantie ;
+- refusé si un autre programme tient le fichier ouvert en écriture.
+
+Après une coupure, à l'ouverture suivante du dossier :
+
+- un original resté sous `<nom>.depoli-original` dont le nom est libre le reprend ;
+- s'il est à côté du fichier en place, « Terminer » vérifie que celui-ci le contient en entier, attributs compris, puis le supprime ; sinon les deux restent ;
+- le fichier provisoire abandonné est retiré, une heure au moins après sa dernière écriture.
 
 ## Installation
 

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMenu, QVBox
 
 from depoli import rendu, textes
 from depoli.interface import bureau, clavier, menus
+from depoli.interface.acceleration import Accelerer
 from depoli.interface.accueil import Accueil, Depot
 from depoli.interface.aide import Aide, APropos
 from depoli.interface.analyse import mentions_analyse
@@ -79,6 +80,10 @@ class Fenetre(QWidget):
         self.copies = Enregistrement(self, self.vue, self.flottants.avis)
         self.copies.change.connect(self._etat_outils)
         self.copies.ecrit.connect(self.navigation.relister)
+        self.acceleration = Accelerer(self, self.navigation, self.flottants.avis)
+        self.copies.autre_ecriture = self.acceleration.occupe
+        self.acceleration.change.connect(self._etat_outils)
+        self.navigation.chargeur.gardes.connect(self.acceleration.reprendre, Qt.QueuedConnection)
         self.bas = BarreOutils(self, self.vue)
         self.etat = BarreEtat()
         self.vue.survol.connect(self.etat.survoler)
@@ -198,6 +203,11 @@ class Fenetre(QWidget):
         avis = self.flottants.avis
         if cause and not (avis.isVisible() and avis.annuler.isVisibleTo(avis)):    # pas sur une écriture en cours
             avis.dire(cause, bref=True)
+
+    def annuler_ecriture(self):
+        """Bouton de l'avis : la copie ou l'accélération en cours."""
+        self.copies.ecriture.annuler()
+        self.acceleration.annuler()
 
     # aides d'analyse
     def basculer_negatif(self):
@@ -476,6 +486,10 @@ class Fenetre(QWidget):
             self.ouvrir(fichiers[0])
 
     def closeEvent(self, e):
+        if self.acceleration.en_marche():
+            e.ignore()
+            self.acceleration.confirmer_fermeture()
+            return
         if not self.windowState() & (Qt.WindowFullScreen | Qt.WindowMaximized):
             self.preferences.setValue('taille', self.size())
         QApplication.instance().removeEventFilter(self)
@@ -488,6 +502,7 @@ class Fenetre(QWidget):
             self.maj.abandonner()
             self.maj.hide()
         self.copies.ecriture.arreter()
+        self.acceleration.arreter()
         self.navigation.arreter()
 
 

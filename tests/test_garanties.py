@@ -25,8 +25,9 @@ def sources():
 
 
 def test_seul_module_qui_ecrit():
-    """copie.py écrit les fichiers de l'opérateur. Seule exception, nommée : miseajour.py (téléchargement
-    dans un dossier privé, journal, lancement de installer.sh)."""
+    """copie.py écrit les fichiers neufs de l'opérateur ; acceleration.py et remplacement.py, ceux du lot 17.
+    Seule autre exception, nommée : miseajour.py (téléchargement dans un dossier privé, journal, lancement de
+    installer.sh)."""
     du_systeme = {'unlink', 'remove', 'rmdir', 'mkdir', 'makedirs', 'rename', 'renames', 'replace', 'link',
                   'symlink', 'truncate', 'rmtree', 'move', 'copy', 'copy2', 'copyfile', 'copytree', 'write', 'system'}
     partout = {'write_bytes', 'write_text', 'imwrite', 'TiffWriter', 'save', 'unlink', 'mkdir', 'mkstemp', 'mkdtemp',
@@ -34,7 +35,7 @@ def test_seul_module_qui_ecrit():
                'renommer_sans_remplacer'}
     trouves = []
     for source, arbre in sources():
-        if source in ('copie.py', 'compiler.py'):    # compiler.py : produit _noyau.so à côté du code
+        if source in ('copie.py', 'compiler.py', 'acceleration.py', 'remplacement.py'):    # écrivains nommés
             continue
         for n in ast.walk(arbre):
             if isinstance(n, ast.Attribute) and n.attr.startswith(('O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_APPEND')):
@@ -55,8 +56,28 @@ def test_seul_module_qui_ecrit():
     assert sorted(trouves) == [
         ('miseajour.py', 'TemporaryDirectory'), ('miseajour.py', 'extractall'), ('miseajour.py', 'mkdir'),
         ('miseajour.py', "open ['wb']"), ('miseajour.py', "open ['xb']"), ('miseajour.py', 'run'),
-        # le renommage sans remplacement de systeme.py (branche Windows) ; seul copie.py l'appelle
+        # le renommage sans remplacement de systeme.py (branche Windows)
         ('systeme.py', 'rename')]
+
+
+def appels(source):
+    arbre = dict(sources())[source]
+    return [(getattr(n.func.value, 'id', ''), n.func.attr) for n in ast.walk(arbre)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+
+
+def test_e17_06_rien_n_est_ecrase():
+    """Nulle part de renommage qui remplace ; remplacement.py ne sait ni écrire ni tronquer un fichier, et
+    acceleration.py n'ouvre en écriture que son fichier provisoire."""
+    for source, _ in sources():
+        if source != 'miseajour.py':
+            assert not {('os', 'replace'), ('os', 'truncate'), ('os', 'ftruncate'), ('shutil', 'move')} \
+                & set(appels(source)), source
+    assert not {n for _, n in appels('remplacement.py')} & {'write', 'pwrite', 'write_bytes', 'rmtree'}
+    ouvertures = [ast.unparse(n) for n in ast.walk(dict(sources())['acceleration.py'])
+                  if isinstance(n, ast.Call) and getattr(n.func, 'attr', getattr(n.func, 'id', '')) == 'open']
+    ecriture = [o for o in ouvertures if 'O_RDWR' in o or 'O_WRONLY' in o or "'w" in o or "+'" in o]
+    assert ecriture == ['os.open(provisoire, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 384)']
 
 
 def test_fichiers_inchanges(fenetre, qtbot, ecrire):

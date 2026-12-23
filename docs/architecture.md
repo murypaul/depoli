@@ -15,9 +15,12 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `filtres.py` | outils d'analyse sur les couleurs et les tons : `Filtres`, statistiques figées (`Mesure`) |
 | `pipette.py` | mesure d'une zone : moyenne, écart type, L*a*b* |
 | `applications.py` | applications qui ouvrent un type de fichier (`.desktop`, `mimeapps.list`), ligne de commande |
-| `copie.py` | écrit les fichiers de l'opérateur : copie TIFF (bandes, ou tuiles et pyramide), relue puis mise en place sans écrasement |
+| `copie.py` | copie TIFF (bandes, ou tuiles et pyramide) : un nouveau fichier, relu puis mis en place sans écrasement |
+| `acceleration.py` | pyramide ajoutée à un TIFF : refus, fichier neuf, preuve, attributs |
+| `remplacement.py` | **seul module qui remplace un fichier de l'opérateur** : renommages sans écrasement, reprise après un arrêt |
+| `tiff_brut.py` | répertoires TIFF octet par octet, sans interprétation |
 | `miseajour.py` | **seul module qui contacte le réseau** : dernière version, téléchargement, contrôle, installation |
-| `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement |
+| `systeme.py` | appels au système sans Qt : mémoire disponible, renommage sans remplacement, attributs d'un fichier |
 | `textes.py` | tous les textes à l'écran |
 | `compiler.py` | compile le noyau |
 
@@ -54,6 +57,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
+| `acceleration.py` | confirmation, fil et avis d'« Accélérer l'ouverture », reprise à l'ouverture d'un dossier |
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
 
 Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/icones.py`.
@@ -166,14 +170,14 @@ Le seuil de 16 ms de `test_durees.py` porte sur le rendu en mouvement. Le rendu 
 | `Chargeur` (2) | image affichée d'abord, puis voisines et dossier ; liste du dossier |
 | `Lecteur` | segments des images lues par zones |
 | `Analyse` | zones écrêtées et histogramme, avec avancement et abandon |
-| écriture | une copie à la fois |
+| écriture | une copie ou une accélération à la fois ; l'accélération, en priorité basse, attend les lectures de l'écran |
 | mise à jour | recherche, ou téléchargement et installation |
 
 Les fils de fond ne touchent jamais un widget : ils émettent des signaux, reçus en file d'attente par le fil de l'interface.
 
 ## Règles à ne pas casser
 
-- Les fichiers ouverts ne sont jamais modifiés ; seul `copie.py` écrit à côté des images, dans un nouveau fichier. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`). Hors de lui, seul « Ouvrir avec… » lance un programme (`bureau.lancer`).
+- Les fichiers ouverts ne sont jamais modifiés, sauf par « Accélérer l'ouverture », demandé et confirmé. `copie.py` et `acceleration.py` n'écrivent que des fichiers neufs ; seul `remplacement.py` renomme ou supprime un fichier de l'opérateur, et rien n'est jamais écrasé. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`). Hors de lui, seul « Ouvrir avec… » lance un programme (`bureau.lancer`).
 - Aucun accès au réseau, sauf la mise à jour demandée : seul `miseajour.py` l'importe, seule sa fenêtre importe `miseajour.py`, seul le menu « ? » ouvre cette fenêtre. Ni minuteur, ni vérification au démarrage. `tests/test_garanties.py` l'établit.
 - Le fil de l'interface ne lit jamais un segment.
 - L'origine de l'image tombe sur un pixel physique entier (`Vue.origine`) : le 1:1 est exact à toute échelle.
@@ -235,6 +239,36 @@ Option de la copie : TIFF en tuiles de 512, deflate et prédicteur, réductions 
 - Chaque tuile de chaque niveau est relue.
 
 Lecture ailleurs (essayé) : darktable 5.6.2 lit un TIFF tuilé classique, pas un BigTIFF tuilé.
+
+## Accélérer l'ouverture d'un fichier
+
+Le fichier neuf est écrit sous `.<nom>.depoli-acceleration.partiel` :
+
+1. attributs de l'original posés et contrôlés sur le fichier vide, essai d'un renommage : un refus ne coûte aucune copie ;
+2. octets de l'original, à leur place (en-tête laissé à zéro), avec leur SHA-256 ;
+3. tuiles des niveaux (512, deflate, prédicteur, boutisme et configuration des plans de la page), calculées comme celles d'une copie (`copie._Reductions`) ;
+4. un SubIFD par niveau (`NewSubfileType` 1), puis un répertoire principal : entrées d'origine brutes, plus la balise 330, triées ; page suivante inchangée ;
+5. en-tête, en dernier ; `fsync` ; attributs ; fermeture du descripteur d'écriture, réouverture en lecture seule, attributs repris et contrôlés.
+
+Disques admis (`acceleration.DISQUES`) : systèmes de fichiers Linux locaux. Les autres sont refusés avant toute écriture, « Terminer » compris : un partage ou NTFS peut porter des données que Linux ne montre pas (flux nommés). Le traitement SMB décrit ici est écrit et testé par simulation, mais reste fermé tant qu'il n'est pas vérifié sur un vrai partage.
+
+Attributs : propriétaire, droits, attributs étendus listés (ACL POSIX comprises), date de modification, attributs `chattr` (comparés). Sur un partage SMB, lus par leur nom car non listés : `system.cifs_ntsd`, `system.cifs_acl`, `user.cifs.creationtime`, `user.cifs.dosattrib` (ou `smb3`), posés dans cet ordre, seulement s'ils diffèrent. Sur un partage, 2 s avant de contrôler (fermeture différée, attributs gardés par le client).
+
+Preuve, avant remplacement : le fichier neuf relu du disque (position d'origine rétablie, SHA-256 de la première partie égale à celle de l'original relu ; suite égale à ce qui a été écrit), entrées du répertoire, pixels de la pleine définition, chaque tuile de chaque niveau, attributs.
+
+Remplacement (`remplacement.remplacer`) : original inchangé (contenu daté, droits, attributs) ; il est renommé `<nom>.depoli-original` ; le fichier neuf prend le nom ; il est relu en place, ainsi que l'original gardé ; alors seulement l'original est supprimé. Les renommages refusent un nom pris (`renameat2`, à défaut `link` puis `unlink`). Tout échec remet l'original sous son nom.
+
+Verrou (`flock`) : facultatif. S'il empêche un second descripteur de lire (SMB : verrou obligatoire) ou s'il est refusé, l'opération continue sans ; aucune garantie ne repose sur lui.
+
+À la liste d'un dossier :
+
+- `*.depoli-original` dont le nom est libre : il le reprend, après 3 s et sans verrou d'écriture en cours ;
+- nom pris : la garde est nommée, avec « Terminer » (`acceleration.terminer`) : octets, entrées, pages ajoutées, attributs, aucun programme qui écrit ; alors seulement la garde est supprimée. Deux noms d'un même fichier : le nom de garde est retiré ;
+- provisoire : retiré (`remplacement.nettoyer`) si l'original ou sa garde est là, sans verrou ni programme d'ici qui le tienne, inchangé depuis une heure et entre deux regards.
+
+Au début d'une accélération, le provisoire d'un essai interrompu est retiré aussitôt sur un disque local, après une heure sur un partage.
+
+Refus avant écriture : hors Linux, lien symbolique ou physique, fichier ou dossier protégé (attribut DOS lecture seule compris), garde présente, fichier tenu en écriture par un programme de la machine (`/proc`, revérifié avant le remplacement et avant la suppression), plusieurs pages, balise 330, structure inattendue (valeur hors du fichier, balise répétée), format non géré, canaux supplémentaires, JPEG YCbCr, image de moins d'une tuile, mémoire, plus de 4 Gio en TIFF classique (sur la taille au plus des niveaux), place libre, attribut non reproductible, disque sans renommage exclusif.
 
 ## Très gros fichiers
 

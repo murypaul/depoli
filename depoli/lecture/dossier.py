@@ -3,6 +3,8 @@ import os
 import re
 import unicodedata
 
+from depoli.remplacement import GARDE, SUFFIXE_PARTIEL
+
 EXTENSIONS_RTI = ('.ptm', '.rti', '.hsh')
 EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.heic', '.heif', '.nef', *EXTENSIONS_RTI)
 INFO = 'info.json'    # un RTI Relight : le dossier entier, ouvert par ce fichier
@@ -27,8 +29,11 @@ def cle(nom):
     return _naturel(radical), _naturel(extension), nom
 
 
-def lister(chemin):
-    """Chemins des images du dossier de `chemin`, triés ; `chemin` y figure toujours."""
+def lister(chemin, gardes=None):
+    """Chemins des images du dossier de `chemin`, triés ; `chemin` y figure toujours.
+
+    gardes : liste qui reçoit ce qu'un remplacement interrompu a pu laisser, originaux sous leur nom de garde et
+    fichiers provisoires (remplacement.py)."""
     dossier, fichier = os.path.split(os.path.abspath(chemin))
     if fichier.lower() == INFO:    # ses voisins sont ses propres plans
         return [os.path.join(dossier, fichier)]
@@ -36,6 +41,8 @@ def lister(chemin):
     try:
         with os.scandir(dossier) as entrees:
             for e in entrees:
+                if gardes is not None and e.name.endswith((GARDE, SUFFIXE_PARTIEL)) and not e.is_dir():
+                    gardes.append(e.path)
                 if not e.name.startswith('.') and e.name.lower().endswith(EXTENSIONS) and not e.is_dir():
                     noms.add(e.name)
     except OSError:

@@ -40,6 +40,8 @@ def menu_image(fenetre, pos):
         None,
         (textes.COPIER_VUE, 'Ctrl+C', fenetre.copier_vue, avec_image),
         (textes.COPIE_MENU, '', fenetre.copies.ouvrir, fenetre.copies.possible()),
+        *([(textes.ACCELERER_MENU, '', fenetre.acceleration.ouvrir, fenetre.acceleration.libre())]
+          if fenetre.acceleration.proposee() else []),
         None,
         (textes.OUVRIR_AVEC, '', lambda: fenetre.ouvrir_avec(chemin, ou), True),
         (textes.COPIER, '', lambda: QApplication.clipboard().setText(chemin), True),

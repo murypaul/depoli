@@ -35,6 +35,7 @@ class Suivi(threading.Event):
 class Chargeur(Travailleur):
     charge = Signal(str, object)    # chemin, Charge ou Illisible
     liste = Signal(str, list)       # chemin demandé, images de son dossier
+    gardes = Signal(list)           # ce qu'un remplacement interrompu a laissé dans ce dossier
 
     def __init__(self, budget=None, lire=fichier.charger, reserve=None):
         super().__init__()
@@ -55,6 +56,7 @@ class Chargeur(Travailleur):
         self._longs = set()             # fichiers longs à lire connus
         self._sortes = {}               # long fichier -> sorte d'aperçu, lue une fois dans son en-tête
         self._apercevant = set()        # lectures en cours qui ne prennent qu'un aperçu pour la réserve
+        self._relus = set()             # fichiers remplacés : l'image montrée reste jusqu'à la complète
         self._gardees = 1             # en tête de _voulus : les images affichées
         self._cible = None            # Cible de l'écran ; None : pas de réserve
         self._tailles = {}            # chemin -> octets de son image allégée
@@ -99,6 +101,24 @@ class Chargeur(Travailleur):
             self._reduire()
             self._verrou.notify_all()
             return image
+
+    def oublier(self, chemin):
+        """Le fichier a été remplacé : rien de ce qui en a été lu ou déduit ne sert plus."""
+        with self._verrou:
+            for table in (self._cache, self._allegees, self._apercus, self._sortes, self._tailles):
+                table.pop(chemin, None)
+            for ensemble in (self._longs, self._courtes, self._faits, self._ratees):
+                ensemble.discard(chemin)
+            if chemin in self._en_cours:
+                self._en_cours[chemin].set()
+            self._relus.add(chemin)
+            self._verrou.notify_all()
+
+    def presse(self):
+        """Vrai tant qu'une image affichée ou une voisine est en cours de lecture, ou une affichée attendue."""
+        with self._verrou:
+            return (any(c in self._voulus and c not in self._apercevant for c in self._en_cours)
+                    or any(c not in self._faits and c not in self._cache for c in self._voulus[:self._gardees]))
 
     def viser(self, cible):
         """Cible de l'écran, qui fixe le niveau des images allégées."""
@@ -342,7 +362,8 @@ class Chargeur(Travailleur):
 
     def _publier(self, chemin, abandon, image):
         with self._verrou:
-            if abandon.is_set() or chemin not in self._voulus or chemin in self._allegees or self._arret:
+            if (abandon.is_set() or chemin not in self._voulus or chemin in self._allegees or self._arret
+                    or chemin in self._relus):
                 return
             self._apercus[chemin] = image
         self.charge.emit(chemin, image)
@@ -412,6 +433,7 @@ class Chargeur(Travailleur):
                 utile &= not (saute and chemin in self._voulus[:self._gardees])    # devenue l'image demandée
                 if utile and voulue:
                     self._faits.add(chemin)
+                    self._relus.discard(chemin)
                     if isinstance(resultat, Illisible):
                         self._cache.pop(chemin, None)
                         self._allegees.pop(chemin, None)
@@ -477,13 +499,16 @@ class Chargeur(Travailleur):
                 if self._arret:
                     return
                 chemin = self._a_lister[0]
-            images = dossier.lister(chemin)
+            gardes = []
+            images = dossier.lister(chemin, gardes)
             with self._verrou:
                 encore = chemin in self._a_lister
                 if encore:
                     self._a_lister.remove(chemin)
             if encore and not self._arret:
                 self.liste.emit(chemin, images)
+                if gardes:
+                    self.gardes.emit(gardes)
                 longs = {c for c in images if _prechargeable(c) and self._taille(c) >= fichier.LONG}
                 with self._verrou:    # le poids moyen du dossier les laisse de côté
                     self._longs |= longs
