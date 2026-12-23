@@ -71,7 +71,8 @@ Menu du clic droit, pour un TIFF de plus de 256 Mio sans pyramide. Le fichier es
 - la somme de contrôle du fichier change ;
 - le nouveau fichier est relu et comparé avant de prendre la place de l'ancien ;
 - la place libre nécessaire est celle du fichier, plus un tiers de l'image non compressée ;
-- refusé sur un partage réseau et sur un disque NTFS, exFAT ou FAT : certaines données du fichier n'y sont pas visibles, leur conservation n'est pas garantie ;
+- accepté sur un disque Linux et sur un partage SMB ; refusé sur NTFS, exFAT, FAT et les autres partages, où certaines données du fichier ne sont pas visibles ;
+- sur un partage SMB, refusé pour un fichier qui porte des données annexes de Windows ou de macOS (marque de téléchargement, par exemple) : Linux ne peut pas les reprendre ;
 - refusé si un autre programme tient le fichier ouvert en écriture.
 
 Après une coupure, à l'ouverture suivante du dossier :

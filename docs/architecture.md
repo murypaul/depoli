@@ -250,7 +250,7 @@ Le fichier neuf est écrit sous `.<nom>.depoli-acceleration.partiel` :
 4. un SubIFD par niveau (`NewSubfileType` 1), puis un répertoire principal : entrées d'origine brutes, plus la balise 330, triées ; page suivante inchangée ;
 5. en-tête, en dernier ; `fsync` ; attributs ; fermeture du descripteur d'écriture, réouverture en lecture seule, attributs repris et contrôlés.
 
-Disques admis (`acceleration.DISQUES`) : systèmes de fichiers Linux locaux. Les autres sont refusés avant toute écriture, « Terminer » compris : un partage ou NTFS peut porter des données que Linux ne montre pas (flux nommés). Le traitement SMB décrit ici est écrit et testé par simulation, mais reste fermé tant qu'il n'est pas vérifié sur un vrai partage.
+Disques admis (`acceleration.DISQUES`) : systèmes de fichiers Linux locaux et partages SMB (`cifs`). Les autres sont refusés avant toute écriture, « Terminer » compris : NTFS ou un autre partage peut porter des données que Linux ne montre pas (flux nommés). Un partage SMB en donne la liste (`systeme.flux_nommes`, ioctl `CIFS_QUERY_INFO`) : fichier qui en porte, ou liste illisible, refus. Le nombre de noms du fichier est aussi demandé au serveur (`systeme.liens_smb`), le client pouvant garder l'ancien. Les deux sont relus juste avant le premier renommage et juste avant la suppression de l'original.
 
 Attributs : propriétaire, droits, attributs étendus listés (ACL POSIX comprises), date de modification, attributs `chattr` (comparés). Sur un partage SMB, lus par leur nom car non listés : `system.cifs_ntsd`, `system.cifs_acl`, `user.cifs.creationtime`, `user.cifs.dosattrib` (ou `smb3`), posés dans cet ordre, seulement s'ils diffèrent. Sur un partage, 2 s avant de contrôler (fermeture différée, attributs gardés par le client).
 

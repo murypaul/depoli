@@ -2,6 +2,7 @@
 import ctypes
 import errno
 import os
+import struct
 import sys
 
 
@@ -76,6 +77,44 @@ def drapeaux(fd):
         return 0
     rangement = 0x1000 | 0x40000 | 0x80000 | 0x10000000    # index, gros fichier, étendues, données dans l'inode
     return int.from_bytes(lus[:4], sys.byteorder) & ~rangement
+
+
+def _demander_smb(fd, classe):
+    """Réponse du serveur d'un partage SMB sur ce fichier, sans la mémoire du client (ioctl CIFS_QUERY_INFO)."""
+    import fcntl
+
+    place, tete = 16384, struct.calcsize('<6I')
+    tampon = bytearray(struct.pack('<6I', 1, classe, 0, 0, place, 0) + bytes(place))
+    fcntl.ioctl(fd, 0xc018cf07, tampon, True)
+    lus = struct.unpack_from('<6I', tampon)[4]
+    return bytes(tampon[tete:tete + min(lus, place)])
+
+
+def liens_smb(fd):
+    """Nombre de noms de ce fichier d'un partage SMB (FileStandardInformation) : celui de fstat peut être ancien."""
+    reponse = _demander_smb(fd, 5)
+    if len(reponse) < 22:
+        raise OSError(errno.EIO, 'nombre de liens illisible')
+    return struct.unpack_from('<I', reponse, 16)[0]
+
+
+def flux_nommes(fd):
+    """Noms des flux nommés de Windows que porte ce fichier d'un partage SMB, demandés au serveur
+    (FileStreamInformation). Lève OSError sans réponse, ou si la liste est tronquée."""
+    liste, noms, debut = _demander_smb(fd, 22), [], 0
+    while True:
+        if debut + 24 > len(liste):
+            raise OSError(errno.EIO, 'liste des flux illisible')
+        suivant, long = struct.unpack_from('<II', liste, debut)
+        if debut + 24 + long > len(liste):
+            raise OSError(errno.EIO, 'liste des flux illisible')
+        noms.append(liste[debut + 24:debut + 24 + long].decode('utf-16le', 'replace'))
+        if not suivant:
+            break
+        debut += suivant
+    if '::$DATA' not in noms:    # tout fichier a ce flux, son contenu : sans lui, la réponse n'est pas la bonne
+        raise OSError(errno.EIO, 'liste des flux illisible')
+    return [nom for nom in noms if nom != '::$DATA']
 
 
 def ouvert_ici(etat, ecriture=True):

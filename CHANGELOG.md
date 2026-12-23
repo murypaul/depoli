@@ -6,7 +6,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ### Ajouté
 
-- « Accélérer l'ouverture de ce fichier… », pour un TIFF de plus de 256 Mio sans pyramide : la pyramide s'ajoute au fichier lui-même, qui garde son nom, ses octets, sa date et ses attributs. Après une coupure, Dépoli remet l'original, propose « Terminer » ou retire le fichier provisoire. L'opération se fait en fond, après confirmation, et le nouveau fichier est comparé à l'original avant de le remplacer. Linux et disques locaux seulement : refusé sur un partage réseau, NTFS, exFAT ou FAT.
+- « Accélérer l'ouverture de ce fichier… », pour un TIFF de plus de 256 Mio sans pyramide : la pyramide s'ajoute au fichier lui-même, qui garde son nom, ses octets, sa date et ses attributs. Après une coupure, Dépoli remet l'original, propose « Terminer » ou retire le fichier provisoire. L'opération se fait en fond, après confirmation, et le nouveau fichier est comparé à l'original avant de le remplacer. Linux seulement, sur disque local ou partage SMB ; refusé sur NTFS, exFAT, FAT et les autres partages, et pour un fichier d'un partage qui porte des données annexes de Windows ou de macOS.
 - Préchargement du dossier : ouvrir une image suffit, les autres se préparent en mémoire en version réduite à la taille de l'écran. Passer de l'une à l'autre ne demande plus de lecture ; l'image complète remplace l'« Aperçu » dès que le défilement s'arrête.
 - Fichiers de plus de 256 Mio : un aperçu TIFF se prépare aussi, tiré de la pyramide du fichier ou, à défaut, d'un échantillon de ses lignes.
 

@@ -37,9 +37,10 @@ SMB = (('system.cifs_ntsd', 'system.smb3_ntsd'), ('system.cifs_acl', 'system.smb
        ('user.cifs.creationtime', 'user.smb3.creationtime'), ('user.cifs.dosattrib', 'user.smb3.dosattrib'))
 NOMS_SMB = tuple(n for noms in SMB for n in noms)
 ABSENT = (errno.ENODATA, errno.EOPNOTSUPP, errno.EPERM, errno.EINVAL)
-# disques où tout ce qu'un fichier porte se lit et se repose. Ailleurs (partages, NTFS, exFAT), une partie peut
-# rester invisible, comme les flux nommés de Windows : refus
-DISQUES = ('ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'f2fs', 'tmpfs')
+# disques où tout ce qu'un fichier porte se lit et se repose. Ailleurs (NTFS, exFAT, autres partages), une partie
+# peut rester invisible, comme les flux nommés de Windows : refus. Un partage SMB dit s'il y en a : le fichier qui en
+# porte est refusé, celui dont la liste ne se lit pas aussi
+DISQUES = ('ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'f2fs', 'tmpfs', 'cifs')
 JALON = lambda nom: None    # noqa: E731 ; les tests y coupent l'opération à chaque étape
 
 
@@ -155,6 +156,21 @@ def _exiger_disque(chemin):
         raise Echec(textes.DISQUE)
 
 
+def _exiger_du_serveur(fd, chemin):
+    """Refus si le fichier, sur un partage SMB, porte des flux nommés, que Linux ne sait ni lire ni reposer, ou un
+    autre nom. Le serveur est interrogé : le client peut garder d'anciennes réponses."""
+    if systeme.genre_disque(chemin) != 'cifs':
+        return
+    try:
+        noms, liens = systeme.flux_nommes(fd), systeme.liens_smb(fd)
+    except OSError as e:
+        raise Echec(textes.DISQUE) from e
+    if noms:
+        raise Echec(textes.FLUX)
+    if liens != 1:
+        raise Echec(textes.LIENS)
+
+
 def examiner(chemin):
     """Refus (E17.5) et ce qui ne sera pas repris, sans rien écrire. Lève Echec."""
     if not sys.platform.startswith('linux'):
@@ -181,6 +197,7 @@ def examiner(chemin):
             raise Echec(textes.PROTEGE)
         fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
         try:
+            _exiger_du_serveur(fd, chemin)
             try:
                 structure = tiff_brut.lire(fd, etat.st_size)
             except tiff_brut.Inattendue:
@@ -525,6 +542,7 @@ def _inchange(examen, chemin, lue=None):
                 or systeme.drapeaux(fd) != examen.drapeaux
                 or lue is not None and _somme(fd, 0, etat.st_size, None, lambda: None) != lue):
             raise Echec(textes.ORIGINAL_CHANGE)
+        _exiger_du_serveur(fd, chemin)    # posés entre-temps par un autre poste
         if systeme.ouvert_ici(vu):
             raise Echec(textes.OUVERT_AILLEURS)
     finally:
@@ -725,6 +743,7 @@ def terminer(garde, annule=None, avancer=None, ceder=None):
         for c in (garde, chemin):
             fds.append(os.open(c, os.O_RDONLY | os.O_NOFOLLOW))
         fg, fx = fds
+        _exiger_du_serveur(fg, garde)
         try:
             vieux, neuf = tiff_brut.lire(fg, g.st_size), tiff_brut.lire(fx, x.st_size)
         except tiff_brut.Inattendue:
@@ -762,6 +781,7 @@ def terminer(garde, annule=None, avancer=None, ceder=None):
                 or (stat.S_IMODE(g.st_mode), g.st_uid, g.st_gid, g.st_mtime_ns)
                 != (stat.S_IMODE(x.st_mode), x.st_uid, x.st_gid, x.st_mtime_ns)):
             raise Echec(textes.ATTRIBUTS_DIFFERENTS)
+        _exiger_du_serveur(fg, garde)
         remplacement.retirer_garde(garde, inchanges)
         avancer(1.0)
     except OSError as e:

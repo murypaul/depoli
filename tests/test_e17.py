@@ -255,7 +255,7 @@ def test_e17_05_refus_avant_toute_ecriture(tmp_path, monkeypatch):
     refuse(source, textes.CANAUX_PYRAMIDE, monkeypatch)
 
 
-@pytest.mark.parametrize('genre', ['cifs', 'smb3', 'nfs4', 'fuse.sshfs', 'fuseblk', 'ntfs3', 'exfat', 'vfat', ''])
+@pytest.mark.parametrize('genre', ['smb3', 'nfs4', 'fuse.sshfs', 'fuseblk', 'ntfs3', 'exfat', 'vfat', ''])
 def test_e17_05_disque_sans_garantie(tmp_path, monkeypatch, genre):
     """Un disque où une partie du fichier peut rester invisible : refus, et « Terminer » ne supprime rien."""
     source = tmp_path / 'a.tif'
@@ -267,6 +267,83 @@ def test_e17_05_disque_sans_garantie(tmp_path, monkeypatch, genre):
     with pytest.raises(copie.Echec, match=textes.DISQUE):
         acceleration.terminer(str(garde))
     assert sha(garde) == sha(source)
+
+
+@pytest.mark.parametrize('flux, cause', [
+    ([':Zone.Identifier:$DATA'], textes.FLUX), (OSError(25, 'non'), textes.DISQUE)])
+@pytest.mark.parametrize('quand', ['avant', 'preuve', 'place', 'terminer'])
+def test_e17_05_flux_nommes_d_un_partage(tmp_path, monkeypatch, flux, cause, quand):
+    """Partage SMB : fichier à flux nommés, ou liste illisible : refus, avant d'écrire comme avant de supprimer."""
+    source = tmp_path / 'a.tif'
+    fabriquer(source, meta=False)
+    origine, vus = sha(source), []
+
+    def flux_nommes(fd):
+        if isinstance(flux, OSError) and vus:
+            raise flux
+        return flux if vus else []
+
+    monkeypatch.setattr(systeme, 'genre_disque', lambda chemin: 'cifs')
+    monkeypatch.setattr(systeme, 'flux_nommes', flux_nommes)
+    monkeypatch.setattr(systeme, 'liens_smb', lambda fd: 1)
+    if quand == 'terminer':
+        garde = tmp_path / ('a.tif' + remplacement.GARDE)
+        shutil.copy2(source, garde)
+        vus.append(1)
+        with pytest.raises(copie.Echec, match=cause):
+            acceleration.terminer(str(garde))
+        assert sha(garde) == origine
+        return
+    if quand == 'avant':
+        vus.append(1)
+        refuse(source, cause, monkeypatch)
+        return
+    monkeypatch.setattr(acceleration, 'JALON', lambda nom: vus.append(1) if nom == quand else None)
+    with pytest.raises(copie.Echec, match=cause):
+        acceleration.accelerer(source)
+    assert sha(source) == origine and os.listdir(tmp_path) == ['a.tif']
+
+
+def test_e17_05_partage_sans_flux(tmp_path, monkeypatch):
+    source = tmp_path / 'a.tif'
+    fabriquer(source, meta=False)
+    monkeypatch.setattr(systeme, 'genre_disque', lambda chemin: 'cifs')
+    monkeypatch.setattr(systeme, 'flux_nommes', lambda fd: [])
+    with monkeypatch.context() as m:
+        m.setattr(systeme, 'liens_smb', lambda fd: 2)    # le client du partage croit encore à un seul nom
+        refuse(source, textes.LIENS, m)
+    monkeypatch.setattr(systeme, 'liens_smb', lambda fd: 1)
+    assert acceleration.accelerer(source) is None
+    assert os.listdir(tmp_path) == ['a.tif']
+
+
+def reponse(*flux, fin=0):
+    octets = b''
+    for i, nom in enumerate(flux):
+        n = nom.encode('utf-16le')
+        bloc = struct.pack('<IIqq', 0, len(n), 5, 8) + n
+        bloc += bytes(-len(bloc) % 8)
+        octets += (struct.pack('<I', len(bloc)) + bloc[4:]) if i < len(flux) - 1 else bloc
+    return octets[:len(octets) - fin]
+
+
+@pytest.mark.parametrize('octets, attendus', [
+    (reponse('::$DATA'), []), (reponse('::$DATA', ':Zone.Identifier:$DATA'), [':Zone.Identifier:$DATA']),
+    (reponse(':a:$DATA', '::$DATA', ':é:$DATA'), [':a:$DATA', ':é:$DATA']),
+    (b'', None), (reponse(':a:$DATA'), None), (reponse('::$DATA', ':Zone:$DATA', fin=20), None)])
+def test_e17_05_liste_des_flux(monkeypatch, octets, attendus):
+    import fcntl
+
+    def ioctl(fd, code, tampon, mutation):
+        struct.pack_into('<I', tampon, 16, len(octets))
+        tampon[24:24 + len(octets)] = octets
+
+    monkeypatch.setattr(fcntl, 'ioctl', ioctl)
+    if attendus is None:
+        with pytest.raises(OSError):
+            systeme.flux_nommes(0)
+    else:
+        assert systeme.flux_nommes(0) == attendus
 
 
 def test_e17_05_structure_inattendue(tmp_path, monkeypatch):
