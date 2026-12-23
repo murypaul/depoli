@@ -1,11 +1,10 @@
 """Contrôle de mémoire : rien n'est alloué sans que la place soit vérifiée."""
-import os
-
 from depoli import systeme, textes
 from depoli.lecture.erreurs import Illisible
 
 RESERVE = 512 << 20       # mémoire laissée au reste du système
 BUDGET_MAXI = 8 << 30
+RESERVE_ALLEGEES_MAXI = 1 << 30
 FAIBLE = 2 << 30          # mémoire libre sous laquelle rien n'est préchargé tant que la taille est inconnue
 
 
@@ -18,8 +17,12 @@ def a_l_aise(image=None):
 
 def budget_defaut():
     """Octets d'images gardées en mémoire : le quart de la mémoire, BUDGET_MAXI au plus."""
-    total = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') if hasattr(os, 'sysconf') else 16 << 30
-    return min(total // 4, BUDGET_MAXI)
+    return min(systeme.memoire_totale() // 4, BUDGET_MAXI)
+
+
+def reserve_allegees():
+    """Octets d'images allégées du dossier : le seizième de la mémoire, 1 Gio au plus (E15.5)."""
+    return min(systeme.memoire_totale() // 16, RESERVE_ALLEGEES_MAXI)
 
 
 def besoin(largeur, hauteur, canaux, octets_valeur):

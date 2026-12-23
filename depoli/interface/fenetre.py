@@ -220,6 +220,7 @@ class Fenetre(QWidget):
 
     def basculer_garder(self):
         self.navigation.garder = not self.navigation.garder
+        self.navigation.viser()
         self._etat_outils()
 
     def basculer_analyse(self):
@@ -315,6 +316,7 @@ class Fenetre(QWidget):
 
     def _zoom_change(self):
         v = self.vue
+        self.navigation.viser()    # quart de tour, écran ou taille de la vue
         self.bas.montrer_zoom(v)
         self._etat_outils()
         # les mentions disent les rendus RTI et les outils d'analyse

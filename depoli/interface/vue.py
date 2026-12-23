@@ -24,6 +24,7 @@ from depoli.interface import dessin
 from depoli.interface.finesse import Finesse
 from depoli.interface.lumiere import depuis_disque
 from depoli.lecture import rti, zones
+from depoli.lecture.charge import Cible, zoom_entier
 from depoli.orientation import DROIT, MIROIR_H, MIROIR_V, appliquer, composer, transposee
 
 FOND_MOYEN, FOND_SOMBRE = 0x77, 0x1e
@@ -255,12 +256,15 @@ class Vue(QWidget):
 
     def zoom_ajuste(self, k=None):
         k = self.ref if k is None else k
-        L, H = self.volet(k)[1], self.taille()[1]
-        w, h = self.dims(k)
-        if w <= L and h <= H:
-            return 1.0
-        m = MARGE * self.devicePixelRatioF()
-        return max(min((L - m) / w, (H - m) / h), 1 / max(w, h))
+        return zoom_entier(*self.dims(k), self.volet(k)[1], self.taille()[1], MARGE * self.devicePixelRatioF())
+
+    def cible(self, pose):
+        """Le plus grand affichage d'une image entière sous la pose `pose` : la vue sur tout son écran."""
+        d, (L, H), ecran = self.devicePixelRatioF(), self.taille(), self.screen()
+        if ecran is not None:
+            taille = ecran.geometry().size()
+            L, H = max(L, math.ceil(taille.width() * d)), max(H, math.ceil(taille.height() * d))
+        return Cible(L, H, MARGE * d, not pose[0])
 
     def zoom(self, k=None):
         return self.zoom_ajuste(k) if self.ajuste else self._zoom

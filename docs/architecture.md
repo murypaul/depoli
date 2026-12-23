@@ -40,7 +40,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `zones.py` | TIFF dont les valeurs restent dans le fichier : `HorsMemoire`, `ImageZones`, fil `Lecteur`, parcours du fichier |
 | `charge.py` | image décodée (`Charge`), pyramide, profil |
 | `rti.py`, `rti_fichiers.py` | modèle d'un RTI et lecture des fichiers PTM, HSH, Relight |
-| `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul |
+| `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul ; préchargement du dossier |
 | `dossier.py`, `balises.py`, `memoire.py`, `erreurs.py` | images d'un dossier, métadonnées TIFF, budget de mémoire, causes d'échec |
 
 | `interface/` | Rôle |
@@ -61,7 +61,7 @@ Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/
 ## Du fichier à l'écran
 
 1. `Fenetre.ouvrir` passe le chemin à `Navigation`, qui le demande au `Chargeur`.
-2. Un fil du chargeur appelle `lecture.fichier.charger` : il rend une `Charge` (pixels et pyramide), une `ImageZones` (TIFF plus grand que le budget) ou un `Rti`. Un fichier long à lire donne d'abord un aperçu.
+2. Un fil du chargeur appelle `lecture.fichier.charger` : il rend une `Charge` (pixels et pyramide), une `ImageZones` (TIFF plus grand que le budget) ou un `Rti`. Un fichier long à lire donne d'abord un aperçu ; une image préchargée, sa version allégée.
 3. `Vue.montrer` la place. `Vue.composer` rend un tampon par côté affiché avec `rendu.rendre`.
 4. `rendu.rendre` choisit le niveau, décrit la source (`Charge.source` : pixels, table d'entrée, réduction, coin d'une zone) et appelle le noyau.
 5. Le noyau calcule chaque pixel d'écran : code du fichier, table `il` (lumière linéaire), matrice écran `m`, table `ol` (code d'écran sur 8 bits). `a[6]` mène d'un pixel d'écran à un pixel de l'image : `X = a0 x + a1 y + a2`.
@@ -77,6 +77,25 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 **Comparaison.** Une seule `Vue`, deux images, un côté actif (rideau horizontal : `couche`, bandes de rangées au lieu de colonnes ; « Même image » : le même fichier des deux côtés, à régler séparément en ouvrant le cadenas) ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 
 **Très gros fichiers.** Un TIFF tuilé ou pyramidal plus grand que le budget garde en mémoire un niveau de fond ; le fil `Lecteur` lit les segments visibles. Les seuils sont dans `lecture/fichier.py`, `lecture/memoire.py` et `lecture/zones.py`.
+
+## Préchargement du dossier
+
+`Chargeur` garde deux réserves en mémoire ; rien n'est écrit sur le disque.
+
+- **Complètes** (`_cache`, budget `memoire.budget_defaut`) : les images affichées et leurs voisines immédiates.
+- **Allégées** (`_allegees`, `memoire.reserve_allegees` : un seizième de la mémoire, 1 Gio au plus) : le reste du dossier.
+
+**Image allégée** (`charge.alleger`) : une `Charge` dont `niveaux` commence au niveau utile, sans les valeurs du fichier. `apercu` = (2^n, 2^n) : valeurs, pipette, copies et analyse la refusent, la mention « Aperçu » s'affiche, `bits` reste celui du fichier. C'est un nouvel objet : la complète affichée n'est pas touchée. Au niveau 0, la réserve garde l'image complète elle-même : ni relecture ni mention.
+
+**Niveau utile** (`charge.Cible`, `Vue.cible`) : celui que lit l'image entière dans une vue couvrant tout l'écran, en pixels physiques, sous le quart de tour en cours. L'image entière d'une allégée est donc identique au pixel près. La cible change avec l'écran ou le quart de tour : les images devenues trop grossières sont relues.
+
+**Ordre** : affichées, voisines (dans le sens du dernier défilement d'abord), suite du dossier dans ce sens, puis l'autre côté.
+
+**Plafond.** D'après le poids moyen des images lues, un dossier qui ne tient pas passe un niveau plus grossier, une fois pour toutes tant que la cible reste. S'il ne tient toujours pas, la lecture s'arrête à la première image qui ne tient pas avec toutes celles qui la précèdent ; la réserve avance avec l'image affichée. Rien n'est relu en boucle.
+
+**Lecture complète** d'une allégée affichée, et de ses voisines : après 150 ms sans changement d'image (`chargeur.DELAI`). Une image absente de la mémoire est lue sans délai. Une lecture pour l'image affichée abandonne les lectures de la suite ; pendant l'attente, une seule lecture de la suite reste permise. Tant qu'une voisine se lit, aucune lecture de la suite ne commence.
+
+**Hors préchargement** : fichiers de 256 Mio et plus, images lues par zones, RTI. Un fichier illisible est passé sous silence ; le message vient quand on l'affiche. Mémoire faible : réserve rendue, reprise au changement d'image suivant.
 
 ## Outils d'analyse
 
@@ -129,14 +148,14 @@ Le seuil de 16 ms de `test_durees.py` porte sur le rendu en mouvement. Le rendu 
 ## Machine modeste
 
 - **Fils** : les coeurs permis au processus (`os.sched_getaffinity`), tous jusqu'à 4, les trois quarts au-delà (`noyau.nombre_de_fils`). Le parcours d'analyse en prend la moitié.
-- **Mémoire** (`memoire.a_l_aise`, sur `MemAvailable`) : une voisine n'est préchargée, et les images quittées ne sont gardées, que s'il reste, au-delà de la réserve de 512 Mio, quatre fois la taille de l'image affichée (512 Mio au moins). Tant que cette taille est inconnue : 2 Gio. Le cache des segments est borné au quart de la mémoire libre. L'image demandée n'est pas concernée.
+- **Mémoire** (`memoire.a_l_aise`, sur `MemAvailable`) : une voisine et le dossier ne sont préchargés, et les images quittées ne sont gardées, que s'il reste, au-delà de la réserve de 512 Mio, quatre fois la taille de l'image affichée (512 Mio au moins). Tant que cette taille est inconnue : 2 Gio. Le cache des segments est borné au quart de la mémoire libre. L'image demandée n'est pas concernée.
 
 ## Fils d'exécution
 
 | Fil | Fait |
 |---|---|
 | interface (Qt) | widgets, rendu (le noyau répartit les lignes entre des fils à lui) |
-| `Chargeur` (2) | image affichée d'abord, puis voisines ; liste du dossier |
+| `Chargeur` (2) | image affichée d'abord, puis voisines et dossier ; liste du dossier |
 | `Lecteur` | segments des images lues par zones |
 | `Analyse` | zones écrêtées et histogramme, avec avancement et abandon |
 | écriture | une copie à la fois |

@@ -378,3 +378,26 @@ def test_e14_1_durees_en_mouvement(ecrire, petit):
         assert lu['fils'] == 2 and max(lu['durees'].values()) <= 33, lu['durees']
     else:
         assert lu['cran'] == 0
+
+
+def test_e15_11_n1_pendant_le_prechargement(fenetre, qtbot, gros, tmp_path):
+    for k in range(24):
+        os.link(gros, tmp_path / f'{k:02}.tif')
+    w = fenetre(taille=(1920, 1080))
+    w.ouvrir(str(tmp_path / '00.tif'))
+    chargeur = w.navigation.chargeur
+    qtbot.waitUntil(lambda: w.vue.image is not None and w.navigation.images != [], timeout=5000)
+    w.vue.zoomer(.51 / w.vue.zoom())
+    durees = []
+    while len(durees) < 60:
+        sens = 1 if len(durees) % 2 else -1
+        w.vue.deplacer(7 * sens, 5 * sens)
+        debut = time.perf_counter()
+        w.vue.repaint()
+        durees.append((time.perf_counter() - debut) * 1000)
+        QApplication.processEvents()
+        time.sleep(.016)
+    assert chargeur.occupe(), 'le préchargement était fini : rien de mesuré'
+    ms = sorted(durees)[len(durees) // 2]
+    print(f'déplacement pendant le préchargement : {ms:.1f} ms')
+    assert ms < 16

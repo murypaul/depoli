@@ -1,6 +1,6 @@
 """L'image décodée : ses valeurs, sa couleur, sa pyramide, et ce que le noyau en lit."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -33,6 +33,27 @@ def niveau_utile(a):
     return int(math.log2(pas) + 1e-9) if pas >= 2 - 1e-9 else 0
 
 
+def zoom_entier(w, h, largeur, hauteur, marge):
+    """Zoom de l'image entière (w x h) dans une vue : jamais agrandie, sinon ajustée avec sa marge."""
+    if w <= largeur and h <= hauteur:
+        return 1.0
+    return max(min((largeur - marge) / w, (hauteur - marge) / h), 1 / max(w, h))
+
+
+class Cible(NamedTuple):
+    """Le plus grand affichage de l'image entière : la vue sur tout l'écran, en pixels physiques."""
+    largeur: int
+    hauteur: int
+    marge: float
+    couchee: bool = False    # quart de tour en cours
+
+    def niveau(self, w, h):
+        """Niveau de pyramide que lit l'image entière (w x h du fichier debout) dans cet affichage."""
+        if self.couchee:
+            w, h = h, w
+        return niveau_utile((1 / zoom_entier(w, h, self.largeur, self.hauteur, self.marge), 0, 0, 0))
+
+
 def allege(a, vite, lourd):
     """Niveaux à descendre en plus : un pendant un mouvement, pour un calcul lourd sur une image réduite."""
     return int(vite and lourd and math.hypot(a[0], a[3]) > 1.0001)
@@ -61,7 +82,8 @@ class Charge:
     marques: list = None            # niveaux des zones écrêtées, calculés à la demande
     histogramme: np.ndarray = None  # (1 ou 3, 256), valeurs du fichier, calculé à la demande
     taille: tuple = None            # (largeur, hauteur) affichées, si `valeurs` n'est pas l'image entière
-    apercu: tuple = None            # (ex, ey) : `valeurs` est un pixel sur ex, ey, en attendant l'image
+    apercu: tuple = None            # (ex, ey) : `valeurs` est réduite ex, ey fois, en attendant l'image ; sans
+    #                                 niveaux, un pixel sur ex, ey ; avec, l'image allégée (voir `alleger`)
     nef: bool = False               # aperçu JPEG d'un NEF
     profondeur: int = 0             # bits du fichier, s'ils n'emplissent pas ceux du tableau (10, 12)
 
@@ -88,6 +110,11 @@ class Charge:
         n = self.valeurs.nbytes + sum(a.nbytes for a in self.niveaux[1:]) + sum(a.nbytes for a in self.marques or ())
         return n + (self.affichage.nbytes if self.affichage is not self.valeurs else 0)
 
+    @property
+    def base(self):
+        """Rang, dans la pyramide de l'image entière, du premier des `niveaux`."""
+        return self.apercu[0].bit_length() - 1 if self.apercu and self.niveaux else 0
+
     def coordonnees_fichier(self, x, y):
         """Repère affiché vers repère du fichier (avant orientation)."""
         return vers_fichier(self.orientation, x, y, self.largeur, self.hauteur)
@@ -109,14 +136,28 @@ class Charge:
         vite : l'image bouge, une approximation est admise ; `approche` dit alors si c'en est une.
         lourd : un niveau de plus convient (outils d'analyse, différence, machine lente).
         """
-        if self.apercu:
+        if self.apercu and not self.niveaux:
             return Source(self.affichage, self.il, self.premul, *self.apercu)
-        juste = min(niveau_utile(a), len(self.niveaux) - 1)
-        n = min(juste + allege(a, vite, lourd), len(self.niveaux) - 1)
+        base = self.base    # une image allégée n'a rien de plus fin
+        sommet = base + len(self.niveaux) - 1
+        juste = max(min(niveau_utile(a), sommet), base)
+        n = max(min(niveau_utile(a) + allege(a, vite, lourd), sommet), base)
         self.approche = n > juste
         il, premul = (self.il, self.premul) if n == 0 else (couleur.TABLE_NIVEAUX, True)
-        return Source(self.niveaux[n], il, premul, 1 << n, 1 << n,
+        return Source(self.niveaux[n - base], il, premul, 1 << n, 1 << n,
                       marques=self.marques[n] if marquer and self.marques else None)
+
+
+def alleger(image, n):
+    """L'image sans ses niveaux plus fins que `n` : de quoi montrer l'image entière, avec les caractéristiques du
+    fichier et aucune de ses valeurs. Un nouvel objet : `image` n'est pas touchée. Rien à retirer : `image`."""
+    n = min(n, image.base + len(image.niveaux) - 1)
+    if n <= image.base:
+        return image
+    niveaux = image.niveaux[n - image.base:]
+    return replace(image, valeurs=niveaux[0], affichage=niveaux[0], niveaux=niveaux, il=couleur.TABLE_NIVEAUX,
+                   premul=True, apercu=(1 << n, 1 << n), taille=(image.largeur, image.hauteur),
+                   profondeur=image.bits, marques=None, histogramme=None)
 
 
 def preparer_couleur(image, octets, inverse):

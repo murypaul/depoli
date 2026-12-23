@@ -1,15 +1,24 @@
-"""Chargements hors du fil de l'interface : priorités, abandon, préchargement, budget en octets."""
+"""Chargements hors du fil de l'interface : priorités, abandon, préchargement, budgets en octets.
+
+Deux réserves. Les images complètes (`_cache`) : les affichées et leurs voisines. La réserve du dossier
+(`_allegees`) : les autres images, allégées au niveau que lit l'image entière à l'écran (la complète quand ce
+niveau est le premier). Elle se remplit dans l'ordre demandé et garde les plus proches de l'image affichée : une
+image n'est lue pour elle que si elle tient avec toutes celles qui la précèdent, donc jamais en boucle."""
 import os
 import threading
+import time
 from collections import OrderedDict
 
 from PySide6.QtCore import Signal
 
 from depoli.lecture import dossier, fichier, memoire
+from depoli.lecture.charge import Charge, alleger
 from depoli.lecture.erreurs import Annule, Illisible
 from depoli.lecture.fils import Travailleur
 
 LECTEURS = 2    # fils de lecture : l'image affichée et une voisine
+DELAI = .15     # s sans changement d'image avant de compléter une image allégée affichée et ses voisines
+MARGE_MEMOIRE = 64 << 20    # octets libres en plus du seuil pour remplir la réserve : pas de va-et-vient
 
 
 class Suivi(threading.Event):
@@ -24,41 +33,72 @@ class Chargeur(Travailleur):
     charge = Signal(str, object)    # chemin, Charge ou Illisible
     liste = Signal(str, list)       # chemin demandé, images de son dossier
 
-    def __init__(self, budget=None, lire=fichier.charger):
+    def __init__(self, budget=None, lire=fichier.charger, reserve=None):
         super().__init__()
         self.budget = budget or memoire.budget_defaut()
+        self.reserve = memoire.reserve_allegees() if reserve is None else reserve
         self._lire = lire
-        self._cache = OrderedDict()     # chemin -> Charge
-        self._voulus = []               # courante d'abord
+        self._cache = OrderedDict()     # chemin -> Charge complète
+        self._allegees = {}             # chemin -> Charge allégée, ou complète si c'est le même contenu
+        self._voulus = []               # à garder complètes : courante d'abord
+        self._suite = []                # à précharger ensuite, les plus utiles d'abord
+        self._rang = {}                 # chemin -> place dans _voulus + _suite
         self._en_cours = {}             # chemin -> Suivi (abandon)
         self._apercus = {}              # chemin -> aperçu d'une image encore en lecture
         self._courtes = set()           # images affichées en lecture dont la voisine peut suivre
         self._faits = set()             # traités depuis la dernière demande
+        self._ratees = set()            # hors préchargement : illisibles, trop grandes, ou d'un autre genre
         self._gardees = 1             # en tête de _voulus : les images affichées
+        self._cible = None            # Cible de l'écran ; None : pas de réserve
+        self._tailles = {}            # chemin -> octets de son image allégée
+        self._grossiers = set()       # dossiers qui ne tiennent pas au niveau utile
+        self._serre = False           # mémoire faible : pas de préchargement avant la demande suivante
+        self._change = 0.0            # heure du dernier changement d'image affichée
         self._a_lister = []           # deux au plus, une par image affichée
         self._lancer(*[self._travailler] * LECTEURS, self._parcourir)
 
-    def demander(self, courante, voisines=(), autre=None):
-        """Ordonne les chargements ; rend l'image courante si elle est déjà en mémoire.
+    def demander(self, courante, voisines=(), autre=None, suite=()):
+        """Ordonne les chargements ; rend ce qui est déjà en mémoire de l'image courante, ou None.
 
-        `autre` : seconde image affichée. Aucune des deux n'est évincée."""
+        `autre` : seconde image affichée. Aucune des deux n'est évincée. `suite` : le reste du dossier, à
+        précharger dans cet ordre."""
         with self._verrou:
             affichees = [courante] if autre in (None, courante) else [courante, autre]
+            if affichees != self._voulus[:self._gardees]:
+                self._change = time.monotonic()
             self._gardees = len(affichees)
             self._voulus = list(dict.fromkeys([*affichees, *voisines]))
+            self._suite = [c for c in dict.fromkeys(suite) if c not in self._voulus]
+            self._rang = {c: k for k, c in enumerate([*self._voulus, *self._suite])}
             self._faits.clear()
+            self._serre = False
+            for chemin in self._voulus:    # même contenu : la voilà complète, sans relecture
+                if chemin in self._allegees and not self._allegees[chemin].apercu:
+                    self._cache[chemin] = self._allegees.pop(chemin)
+            presente = courante in self._cache or courante in self._allegees
             for chemin, abandon in self._en_cours.items():
-                # une lecture longue ne continue que pour une image affichée
-                if chemin not in self._voulus or chemin not in affichees and chemin not in self._courtes:
+                if chemin in affichees:
+                    continue
+                # une voisine longue n'est plus lue ; le préchargement continue s'il ne retarde pas l'affichée
+                garde = chemin in self._courtes and (chemin in self._voulus or presente and chemin in self._rang)
+                if not garde:
                     abandon.set()
-            image = self._cache.get(courante)
-            if image is not None:
+            if courante in self._cache:
                 self._cache.move_to_end(courante)
-            else:
-                image = self._apercus.get(courante)
+            image = self._cache.get(courante) or self._allegees.get(courante) or self._apercus.get(courante)
             self._reduire()
             self._verrou.notify_all()
             return image
+
+    def viser(self, cible):
+        """Cible de l'écran, qui fixe le niveau des images allégées."""
+        with self._verrou:
+            if cible != self._cible:
+                self._cible = cible
+                self._tailles.clear()
+                self._grossiers.clear()
+                self._ratees.clear()
+                self._verrou.notify_all()
 
     def lister(self, chemin):
         with self._verrou:
@@ -67,21 +107,31 @@ class Chargeur(Travailleur):
             self._verrou.notify_all()
 
     def en_memoire(self, chemin):
+        """Vrai si l'image complète est gardée."""
         with self._verrou:
             return chemin in self._cache
 
-    def image(self, chemin):
-        """L'image déjà en mémoire, ou son aperçu, ou None."""
+    def prechargee(self, chemin):
+        """L'image de la réserve du dossier, ou None."""
         with self._verrou:
-            return self._cache.get(chemin) or self._apercus.get(chemin)
+            return self._allegees.get(chemin)
+
+    def image(self, chemin):
+        """L'image déjà en mémoire, complète, allégée ou en aperçu, ou None."""
+        with self._verrou:
+            return self._cache.get(chemin) or self._allegees.get(chemin) or self._apercus.get(chemin)
 
     def occupe(self):
         with self._verrou:
-            return bool(self._en_cours) or bool(self._a_lister) or self._suivant() is not None
+            return bool(self._en_cours) or bool(self._a_lister) or self._suivant() != (None, None)
 
     def octets(self):
         with self._verrou:
             return sum(i.octets for i in self._cache.values())
+
+    def octets_reserve(self):
+        with self._verrou:
+            return sum(i.octets for i in self._allegees.values())
 
     def _interrompre(self):
         for abandon in self._en_cours.values():
@@ -90,49 +140,179 @@ class Chargeur(Travailleur):
     def arreter(self):
         super().arreter()
         self._cache.clear()
+        self._allegees.clear()
         self._apercus.clear()
 
     # sous verrou
     def _reduire(self):
-        """Retire les images les moins utiles jusqu'au budget ; les images affichées restent toujours."""
+        """Ne garde complètes que les images voulues, dans le budget ; les affichées restent toujours. Les autres
+        passent allégées dans la réserve, rendue quand la mémoire manque."""
+        aise = self._a_l_aise()
+        if not aise:
+            self._allegees.clear()
+        for chemin in [c for c in self._cache if c not in self._voulus]:
+            image = self._cache.pop(chemin)
+            if aise:
+                self._ranger(chemin, image)
         total = sum(i.octets for i in self._cache.values())
-        budget = self.budget if self._a_l_aise() else 0
-        autres = [c for c in self._cache if c not in self._voulus]
-        for chemin in autres + [c for c in reversed(self._voulus[self._gardees:]) if c in self._cache]:
+        budget = self.budget if aise else 0
+        for chemin in [c for c in reversed(self._voulus[self._gardees:]) if c in self._cache]:
             if total <= budget:
                 break
-            total -= self._cache.pop(chemin).octets
+            image = self._cache.pop(chemin)
+            total -= image.octets
+            if aise:
+                self._ranger(chemin, image)
 
-    def _a_l_aise(self):
+    def _taille_entiere(self, chemin):
+        """Octets de l'image complète, ou None s'ils ne sont pas connus."""
+        if chemin in self._cache:
+            return self._cache[chemin].octets
+        i = self._allegees.get(chemin)
+        if i is None:
+            return None
+        return memoire.besoin(i.largeur, i.hauteur, i.valeurs.shape[2], (i.bits + 7) // 8)
+
+    def _a_l_aise(self, marge=0):
         """Vrai si la mémoire libre permet d'autres images que les affichées."""
         affichees = self._voulus[:self._gardees]
-        if any(c not in self._cache and c not in self._faits for c in affichees):
-            return memoire.a_l_aise()
-        return memoire.a_l_aise(max((self._cache[c].octets for c in affichees if c in self._cache), default=0))
+        tailles = [self._taille_entiere(c) for c in affichees]
+        if any(t is None and c not in self._faits for c, t in zip(affichees, tailles, strict=True)):
+            if not self._allegees:
+                return memoire.a_l_aise()
+            tailles += [self._taille_entiere(c) for c in self._allegees]    # le dossier dit à quoi s'attendre
+        return memoire.a_l_aise(max((t for t in tailles if t is not None), default=0) + marge)
+
+    # réserve du dossier, sous verrou
+    def _niveau(self, chemin, image):
+        """Niveau auquel alléger cette image."""
+        n = self._cible.niveau(image.largeur, image.hauteur)
+        return n + (os.path.dirname(chemin) in self._grossiers)
+
+    def _allegeable(self, image):
+        # ni RTI, ni image lue par zones, ni aperçu d'un fichier long
+        return self._cible is not None and type(image) is Charge and bool(image.niveaux)
+
+    def _convient(self, chemin):
+        """Vrai si la réserve a cette image, assez fine pour l'écran."""
+        image = self._allegees.get(chemin)
+        return image is not None and image.base <= self._niveau(chemin, image)
+
+    def _noter(self, chemin, image):
+        """Retient ce que pèse l'image allégée, et passe au niveau plus grossier si le dossier ne tient pas (E15.5).
+        Le choix ne se défait pas tant que la cible reste : pas de va-et-vient."""
+        dossier_ = os.path.dirname(chemin)
+        self._tailles[chemin] = alleger(image, self._niveau(chemin, image)).octets
+        if dossier_ in self._grossiers:
+            return
+        pesees = [t for c, t in self._tailles.items() if os.path.dirname(c) == dossier_]
+        total = sum(c not in self._ratees for c in self._rang)
+        attendu = sum(pesees) / len(pesees) * total if len(pesees) >= min(3, total) else sum(pesees)
+        if attendu <= self.reserve:
+            return
+        self._grossiers.add(dossier_)
+        for c in [c for c in self._tailles if os.path.dirname(c) == dossier_]:
+            del self._tailles[c]
+        for c, i in list(self._allegees.items()):
+            if os.path.dirname(c) == dossier_:
+                if c not in self._voulus[:self._gardees]:
+                    self._allegees[c] = alleger(i, self._niveau(c, i))
+                self._tailles[c] = self._allegees[c].octets
+
+    def _ranger(self, chemin, image):
+        """Met l'image dans la réserve, allégée ; en retire les plus éloignées de l'affichée au-delà du plafond."""
+        if not self._allegeable(image):
+            return
+        self._noter(chemin, image)
+        self._allegees[chemin] = alleger(image, self._niveau(chemin, image))
+        total = sum(i.octets for i in self._allegees.values())
+        loin = sorted(self._allegees, key=lambda c: self._rang.get(c, len(self._rang)), reverse=True)
+        for c in loin:
+            if total <= self.reserve:
+                break
+            if c not in self._voulus[:self._gardees]:
+                total -= self._allegees.pop(c).octets
+
+    def _a_precharger(self):
+        """Prochaine image à lire pour la réserve, ou None."""
+        if self._cible is None or self._serre or not self._suite:
+            return None
+        if not self._a_l_aise():
+            self._serre = True
+            self._allegees.clear()
+            return None
+        if not self._a_l_aise(MARGE_MEMOIRE):
+            return None
+        pris = sum(i.octets for c, i in self._allegees.items() if c in self._voulus)
+        for chemin in self._suite:
+            if chemin in self._cache or chemin in self._ratees or not _prechargeable(chemin):
+                continue
+            if self._convient(chemin):
+                pris += self._allegees[chemin].octets
+                continue
+            dossier_ = os.path.dirname(chemin)
+            pesees = [t for c, t in self._tailles.items() if os.path.dirname(c) == dossier_]
+            taille = self._tailles.get(chemin) or (sum(pesees) // len(pesees) if pesees else 0)
+            if chemin in self._en_cours:
+                pris += taille
+                continue
+            # les plus proches d'abord : la première qui ne tient pas arrête le préchargement
+            return chemin if pris + taille <= self.reserve else None
+        return None
 
     def _suivant(self):
+        """(chemin à lire ou None, secondes avant qu'une lecture retardée soit due ou None)."""
+        affichees = self._voulus[:self._gardees]
+        reste = self._change + DELAI - time.monotonic()
+        retard = None
+        attendues = [c for c in affichees if c not in self._faits and c not in self._cache]
+        # une image allégée affichée attend : un seul fil travaille, l'autre reste libre pour elle
+        differe = reste > 0 and any(c in self._allegees for c in attendues)
         for rang, chemin in enumerate(self._voulus):
-            if chemin not in self._faits and chemin not in self._en_cours:
+            if chemin in self._faits or chemin in self._en_cours:
+                continue
+            allegee = self._allegees.get(chemin)
+            if allegee is not None and reste > 0:
+                retard = reste
+                continue
+            if rang >= self._gardees:
+                if allegee is not None and not allegee.apercu:
+                    continue    # complète, mais hors du budget des images voulues
                 # une voisine attend : une image affichée encore en lecture peut être longue
-                if rang >= self._gardees and any(c in self._en_cours and c not in self._courtes
-                                                 for c in self._voulus[:self._gardees]):
-                    return None
-                if rang >= self._gardees and chemin not in self._cache and not self._a_l_aise():
-                    return None
-                return chemin
-        return None
+                if any(c in self._en_cours and c not in self._courtes for c in affichees):
+                    break
+                if chemin not in self._cache and not self._a_l_aise():
+                    break
+                if differe and self._en_cours:
+                    break
+            return chemin, retard
+        if differe:
+            if self._en_cours:
+                return None, retard
+        elif attendues:    # l'image demandée passe avant tout le préchargement
+            return None, retard
+        # une voisine en lecture a tout le débit : lue à deux, elle arriverait deux fois plus tard
+        if any(c in self._voulus for c in self._en_cours):
+            return None, retard
+        return self._a_precharger(), retard
 
     def _publier(self, chemin, abandon, image):
         with self._verrou:
-            if abandon.is_set() or chemin not in self._voulus or self._arret:
+            if abandon.is_set() or chemin not in self._voulus or chemin in self._allegees or self._arret:
                 return
             self._apercus[chemin] = image
         self.charge.emit(chemin, image)
 
-    def _liberer(self):
+    def _liberer(self, pour):
+        """La mémoire manque pour `pour` : une image affichée passe avant tout ce qui est gardé."""
         with self._verrou:
-            for chemin in [c for c in self._cache if c not in self._voulus[:self._gardees]]:
+            affichees = self._voulus[:self._gardees]
+            if pour not in affichees:
+                return
+            for chemin in [c for c in self._cache if c not in affichees]:
                 del self._cache[chemin]
+            self._allegees.clear()
+            self._serre = True
 
     @staticmethod
     def _taille(chemin):
@@ -144,16 +324,22 @@ class Chargeur(Travailleur):
     def _travailler(self):
         while True:
             with self._verrou:
-                while not self._arret and self._suivant() is None:
-                    self._verrou.wait()
-                if self._arret:
-                    return
-                chemin = self._suivant()
-                abandon = self._en_cours[chemin] = Suivi(self.budget, None, self._liberer)
+                while True:
+                    if self._arret:
+                        return
+                    chemin, retard = self._suivant()
+                    if chemin is not None:
+                        break
+                    self._verrou.wait(retard)
+                abandon = self._en_cours[chemin] = Suivi(self.budget, None, lambda c=chemin: self._liberer(c))
                 abandon.publier = lambda i, c=chemin, a=abandon: self._publier(c, a, i)
                 self._courtes.discard(chemin)
                 connue = self._cache.get(chemin)
                 voisine = chemin not in self._voulus[:self._gardees]
+                if not voisine and connue is None:    # le préchargement ne partage pas la lecture demandée
+                    for c, a in self._en_cours.items():
+                        if c not in self._voulus:
+                            a.set()
             resultat, saute = None, False
             try:
                 longue = self._taille(chemin) >= fichier.LONG
@@ -172,17 +358,28 @@ class Chargeur(Travailleur):
             with self._verrou:
                 del self._en_cours[chemin]
                 self._apercus.pop(chemin, None)
-                utile = chemin in self._voulus and not abandon.is_set()
+                voulue = chemin in self._voulus
+                utile = chemin in self._rang and not abandon.is_set()
                 utile &= not (saute and chemin in self._voulus[:self._gardees])    # devenue l'image demandée
-                if utile:
+                if utile and voulue:
                     self._faits.add(chemin)
                     if isinstance(resultat, Illisible):
                         self._cache.pop(chemin, None)
+                        self._allegees.pop(chemin, None)
                     elif resultat is not None:    # Charge ou Rti
                         self._cache[chemin] = resultat
+                        self._allegees.pop(chemin, None)
+                        if self._allegeable(resultat):
+                            self._noter(chemin, resultat)
                         self._reduire()
+                elif utile:    # préchargement : un échec se tait, il sera dit quand l'image sera affichée
+                    if self._allegeable(resultat):
+                        self._ranger(chemin, resultat)
+                    else:
+                        self._ratees.add(chemin)
+                        self._allegees.pop(chemin, None)
                 self._verrou.notify_all()
-            if utile and resultat is not None and not self._arret:
+            if utile and voulue and resultat is not None and not self._arret:
                 self.charge.emit(chemin, resultat)
 
     @staticmethod
@@ -208,3 +405,7 @@ class Chargeur(Travailleur):
                     self._a_lister.remove(chemin)
             if encore and not self._arret:
                 self.liste.emit(chemin, images)
+
+
+def _prechargeable(chemin):
+    return not chemin.lower().endswith(dossier.EXTENSIONS_RTI) and os.path.basename(chemin).lower() != dossier.INFO

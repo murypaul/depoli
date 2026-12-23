@@ -23,6 +23,7 @@ Non gérés : CMJN, Lab, valeurs flottantes, 1 bit. Un message indique la cause.
 - La valeur sous le pointeur est lue dans le fichier, en 8 ou 16 bits.
 - Exposition, contraste, négatif, gris, rotation et grille n'agissent que sur l'affichage.
 - Pendant un déplacement, le rendu peut être moins fin. Il redevient exact à l'arrêt.
+- Le dossier de l'image se précharge en mémoire : une fois prêt, les flèches passent d'une image à l'autre sans attendre. En défilant, l'image s'affiche d'abord en « Aperçu », puis complète à l'arrêt.
 
 ![Monnaie affichée à 100 %](docs/captures/un_pour_un.png)
 

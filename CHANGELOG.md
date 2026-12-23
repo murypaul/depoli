@@ -4,6 +4,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Ajouté
+
+- Préchargement du dossier : ouvrir une image suffit, les autres se préparent en mémoire en version réduite à la taille de l'écran. Passer de l'une à l'autre ne demande plus de lecture ; l'image complète remplace l'« Aperçu » dès que le défilement s'arrête.
+
+### Modifié
+
+- Les images quittées ne restent en mémoire qu'en version réduite ; les valeurs, la pipette et les copies attendent l'image complète.
+
 ## [1.0.0] - 2026-12-23
 
 Première version publiée.

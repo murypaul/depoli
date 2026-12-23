@@ -6,6 +6,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from depoli import textes
 from depoli.lecture import analyse, chargeur, dossier, zones
 from depoli.lecture.erreurs import Illisible
+from depoli.orientation import DROIT
 
 
 class Navigation(QObject):
@@ -23,6 +24,7 @@ class Navigation(QObject):
         self._montre = [None, None]    # chemin dont chaque côté montre l'image ou l'erreur
         self.dossiers = {}             # dossier -> images, pour les côtés affichés
         self.garder = False            # zoom, position et réglages conservés d'une image à l'autre
+        self.sens = 1                  # du dernier défilement : le préchargement va d'abord par là
         self.chargeur = chargeur.Chargeur(budget, lire=lire)
         self.chargeur.charge.connect(self._recu, Qt.QueuedConnection)
         self.chargeur.liste.connect(self._liste, Qt.QueuedConnection)
@@ -62,6 +64,8 @@ class Navigation(QObject):
 
     def _choisir(self, chemin):
         """Change l'image du côté actif."""
+        if os.path.dirname(chemin) != os.path.dirname(self.courant or ''):
+            self.sens = 1
         if chemin != self.courant and not self.garder and not self.vue.mode:
             self.vue.reinitialiser()
         self.chemins[self.vue.actif] = chemin
@@ -95,6 +99,7 @@ class Navigation(QObject):
         images = self.images
         if self.courant not in images:
             return
+        self.sens = (1 if pas > 0 else -1) if index is None else (-1 if index < 0 else 1)
         if index is None:
             chemin = self.voisine(self.vue.actif, pas)
         else:
@@ -104,11 +109,27 @@ class Navigation(QObject):
         if chemin and chemin != self.courant:
             self._choisir(chemin)
 
+    def viser(self):
+        """Dit au chargeur la taille à laquelle les prochaines images se verront en entier (E15.3)."""
+        gardee = self.garder or self.vue.mode    # sinon, la suivante arrive sans rotation
+        self.chargeur.viser(self.vue.cible(self.vue.pose if gardee else DROIT))
+
+    def _suite(self):
+        """Le reste du dossier : d'abord dans le sens du défilement, puis l'autre côté (E15.2)."""
+        images = self.images
+        if self.courant not in images:
+            return []
+        i = images.index(self.courant)
+        avant, apres = images[:i][::-1], images[i + 1:]
+        return apres + avant if self.sens > 0 else avant + apres
+
     def demander(self):
-        """Demande les images à montrer et leurs voisines ; montre celles qui sont déjà là."""
+        """Demande les images à montrer, leurs voisines puis le dossier ; montre celles qui sont déjà là."""
         a = self.vue.actif
-        voisines = [c for c in (self.voisine(a, 1), self.voisine(a, -1)) if c]
-        image = self.chargeur.demander(self.courant, voisines, self.chemins[1 - a] if self.vue.mode else None)
+        voisines = [c for c in (self.voisine(a, self.sens), self.voisine(a, -self.sens)) if c]
+        self.viser()
+        image = self.chargeur.demander(self.courant, voisines, self.chemins[1 - a] if self.vue.mode else None,
+                                       self._suite())
         for k in self.vue.cotes():
             chemin = self.chemins[k]
             trouvee = image if k == a else self.chargeur.image(chemin)

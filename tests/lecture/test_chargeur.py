@@ -31,7 +31,8 @@ def test_voisines_prechargees(fenetre, qtbot, dix):
     touche(w, Qt.Key_Right)
     assert w.vue.image is not None and w.vue.image.chemin == str(dix / '4.png')    # sans attendre
     attendre(qtbot, w)
-    assert lus == [str(dix / '5.png')]
+    # la voisine suivante était déjà dans la réserve du dossier, au même contenu : complète sans relecture
+    assert w.navigation.chargeur.en_memoire(str(dix / '5.png')) and lus == []
 
 
 def test_fichier_reecrit_relu(fenetre, qtbot, ecrire, tmp_path):
