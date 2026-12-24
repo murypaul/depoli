@@ -66,7 +66,7 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 
 ## Accélérer l'ouverture d'un fichier
 
-Menu du clic droit, pour un TIFF de plus de 256 Mio sans pyramide. Le fichier est remplacé, sous le même nom, par le même fichier augmenté d'une pyramide :
+Menu du clic droit, pour un TIFF de plus de 256 Mio sans pyramide, ou pour plusieurs fichiers du dossier, traités l'un après l'autre. Le fichier est remplacé, sous le même nom, par le même fichier augmenté d'une pyramide :
 
 - tous les octets d'origine restent à leur place, sauf la position du premier répertoire dans l'en-tête ; pixels et métadonnées ne sont pas réécrits ;
 - date de modification, droits, attributs étendus et ACL sont repris ; la date de création ne l'est que sur un partage SMB ;

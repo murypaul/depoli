@@ -7,6 +7,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Ajouté
 
 - « Infos » : prise de vue (date, auteur, droits, appareil, objectif, focale, vitesse, ouverture, ISO, logiciel), lue dans l'EXIF, le XMP et l'IPTC.
+- « Accélérer des fichiers du dossier… » : plusieurs TIFF choisis dans une liste, traités l'un après l'autre avec les mêmes contrôles. Un échec laisse le fichier d'origine et passe au suivant.
 - « Infos » en comparaison : une colonne par image, lignes différentes signalées par « ≠ ».
 - « Infos » : un clic sur une valeur la copie.
 - BMP, de 1 à 32 bits par pixel, palettes et RLE compris.

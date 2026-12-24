@@ -59,7 +59,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
-| `acceleration.py` | confirmation, fil et avis d'« Accélérer l'ouverture », reprise à l'ouverture d'un dossier |
+| `acceleration.py` | confirmation, choix dans le dossier (examen dans un fil à part), file en mémoire, fil et avis d'« Accélérer l'ouverture », reprise à l'ouverture d'un dossier |
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
 
 Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/icones.py`.
