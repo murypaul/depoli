@@ -103,10 +103,12 @@ def _date(texte):
 
 
 def _reunir(*valeurs):
-    """Les valeurs non vides qui ne se répètent pas : si les champs se contredisent, tout est montré."""
+    """Les valeurs non vides qui ne se répètent pas : ce qui est déjà écrit en toutes lettres
+    dans un autre champ n'est pas redit."""
     retenues = []
     for v in filter(None, valeurs):
-        if not any(v.casefold() in r.casefold() for r in retenues):
+        mots = rf'(?<!\w){re.escape(v)}(?!\w)'
+        if not any(re.search(mots, r, re.IGNORECASE) for r in retenues):
             retenues.append(v)
     return ' / '.join(retenues)
 

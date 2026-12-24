@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from depoli import acceleration, remplacement, textes
-from depoli.interface.widgets import bouton_dialogue, case_dialogue, discret, titre
+from depoli.interface.widgets import bouton_dialogue, bulle, case_dialogue, discret, titre
 from depoli.lecture.erreurs import Annule
 
 
@@ -57,6 +57,7 @@ class Dialogue(_Base):
     def __init__(self, parent, titre_, lignes, refuser, accepter, erreur=''):
         super().__init__(parent, titre_, lignes)
         self.erreur = QLabel(erreur)
+        self.erreur.setTextFormat(Qt.PlainText)
         self.erreur.setObjectName('modifie')
         self.erreur.setWordWrap(True)
         self.erreur.setVisible(bool(erreur))
@@ -99,7 +100,7 @@ class Choix(_Base):
         nom = os.path.basename(chemin)
         case = case_dialogue()
         case.setText(case.fontMetrics().elidedText(nom, Qt.ElideMiddle, 360).replace('&', '&&'))
-        case.setToolTip(nom)
+        case.setToolTip(bulle(nom))
         case.setAccessibleName(nom)
         case.setEnabled(not cause)
         case.toggled.connect(lambda _: self._compter())
@@ -277,8 +278,14 @@ class Accelerer(QObject):
             return
         if not self._total:
             self._rang = self._faits = 0
-            self._rates, self._abandonnes, self._arrete = [], [], False
-        self._total += len(neufs)
+            self._rates, self._abandonnes = [], []
+        self._arrete = False
+        # repris après une annulation ou un échec : le bilan ne le compte et ne le nomme qu'une fois
+        essayes, abandonnes = len(self._rates), len(self._abandonnes)
+        self._rates = [(c, cause) for c, cause in self._rates if c not in neufs]
+        self._abandonnes = [c for c in self._abandonnes if c not in neufs]
+        self._rang -= essayes - len(self._rates)
+        self._total += len(neufs) - (essayes - len(self._rates)) - (abandonnes - len(self._abandonnes))
         self._file += neufs
         if self._fil is None:
             self._suivant()
@@ -379,17 +386,17 @@ class Accelerer(QObject):
         if acceleration_:
             self._faits += fait
             if cause is not None:
-                self._rates.append((os.path.basename(chemin), cause))
+                self._rates.append((chemin, cause))
         if fait or not os.path.lexists(chemin):
             self.navigation.relire(chemin)
         else:
             self.navigation.relister(chemin)
+        if self._total and not acceleration_:    # l'issue de « Terminer », dite avec le bilan
+            self._avant.append(texte)
         if self._file:    # dans la foulée : rien ne doit pouvoir s'intercaler
-            if not acceleration_:    # l'issue de « Terminer », dite avec le bilan
-                self._avant.append(texte)
             self._suivant()
         else:
-            if self._total > 1:
+            if self._total > 1 or self._total and not acceleration_:
                 texte, garde = self._bilan(), None
             if not garde and self._a_terminer:    # le suivant
                 texte += '\n' + textes.ORIGINAL_GARDE.format(os.path.basename(self._a_terminer[0]))
@@ -403,10 +410,10 @@ class Accelerer(QObject):
     def _bilan(self):
         forme = textes.ACCELERES if self._faits > 1 else textes.ACCELERE_UN
         lignes = [forme.format(self._faits, self._total) + (textes.ACCELERATION_ARRETEE if self._arrete else '')]
-        rates = [*self._rates, *[(os.path.basename(c), textes.ANNULE) for c in self._abandonnes]]
+        rates = [*self._rates, *[(c, textes.ANNULE) for c in self._abandonnes]]
         metrique = self.avis.texte.fontMetrics()
-        lignes += [textes.ACCELERE_LIGNE.format(metrique.elidedText(nom, Qt.ElideMiddle, 320), cause)
-                   for nom, cause in rates[:4]]
+        lignes += [textes.ACCELERE_LIGNE.format(metrique.elidedText(os.path.basename(c), Qt.ElideMiddle, 320), cause)
+                   for c, cause in rates[:4]]
         if len(rates) > 4:
             reste = len(rates) - 4
             lignes.append((textes.ET_AUTRES if reste > 1 else textes.ET_UN_AUTRE).format(reste))

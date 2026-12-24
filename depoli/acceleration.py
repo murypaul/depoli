@@ -218,6 +218,8 @@ def examiner(chemin):
         besoin, libre = etat.st_size + ajout + MARGE, shutil.disk_usage(dossier).free
         if besoin > libre:
             raise Echec(textes.PLACE.format(textes.decimal(besoin / 1e9), textes.decimal(libre / 1e9)))
+    except FileNotFoundError as e:
+        raise Echec(textes.INTROUVABLE) from e
     except OSError as e:
         raise Echec(copie.cause(e)) from e
     dos = _attribut(attributs, 3)

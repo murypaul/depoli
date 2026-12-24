@@ -99,6 +99,10 @@ def decoder(donnees, annule):
         elif (compression, bits) not in ((AUCUNE, 1), (AUCUNE, 4), (AUCUNE, 8), (AUCUNE, 16), (AUCUNE, 24),
                                          (AUCUNE, 32), (RLE8, 8), (RLE4, 4)):
             raise Illisible(textes.FORMAT)
+        if any(m >> bits for m in masques or ()):
+            raise Illisible(textes.FORMAT)
+        if 14 + entete > len(donnees):
+            raise _tronque()
         profil = _profil(donnees, entete)
     except struct.error:
         raise _tronque() from None

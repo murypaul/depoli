@@ -44,7 +44,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `zones.py` | TIFF dont les valeurs restent dans le fichier : `HorsMemoire`, `ImageZones`, fil `Lecteur`, parcours du fichier |
 | `charge.py` | image décodée (`Charge`), pyramide, profil |
 | `rti.py`, `rti_fichiers.py` | modèle d'un RTI et lecture des fichiers PTM, HSH, Relight |
-| `prise.py` | prise de vue montrée dans « Infos » : EXIF, XMP, IPTC, lus dans leur propre fil, panneau ouvert seulement, pour une image ou les deux comparées ; ni GPS, ni date de modification ; auteur ou droits qui se contredisent : tous montrés |
+| `prise.py` | prise de vue montrée dans « Infos » : EXIF, XMP, IPTC, lus dans leur propre fil, panneau ouvert seulement, pour une image ou les deux comparées ; ni GPS, ni date de modification ; auteur et droits : tous les champs qui ne se répètent pas |
 | `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul ; préchargement du dossier |
 | `dossier.py`, `balises.py`, `memoire.py`, `erreurs.py` | images d'un dossier, métadonnées TIFF, budget de mémoire, causes d'échec |
 

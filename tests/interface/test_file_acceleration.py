@@ -252,7 +252,8 @@ def test_e18_11_disparu_et_refuse_avant_son_tour(fenetre, qtbot, dossier, retenu
     continuer.set()
     fini(qtbot, w)
     lignes = avis(w).split('\n')
-    assert lignes[0] == textes.ACCELERE_UN.format(1, 3) and lignes[1].startswith('b.tif : ')
+    assert lignes[0] == textes.ACCELERE_UN.format(1, 3)
+    assert lignes[1] == textes.ACCELERE_LIGNE.format('b.tif', textes.INTROUVABLE)
     assert lignes[2] == textes.ACCELERE_LIGNE.format('c.tif', textes.LIENS) and sha(c) == avant
 
 
@@ -342,6 +343,57 @@ def test_e18_12_annuler_arrete_et_vide_la_file(fenetre, qtbot, dossier, retenu):
     w.acceleration.dialogue.valider.click()
     fini(qtbot, w)
     assert avis(w) == textes.ACCELERE.format('c.tif')
+
+
+def test_e18_12_repris_apres_une_annulation(fenetre, qtbot, dossier, retenu):
+    """Un fichier annulé puis remis dans la file avant la fin : compté une fois, nommé seulement s'il manque."""
+    a, b, c = dossier
+    atteint, continuer, _, _ = retenu
+    w = ouvrir(fenetre, qtbot, a)
+    tout_lancer(qtbot, w)
+    assert atteint.wait(10)
+    w.acceleration.annuler()
+    w.acceleration._lancer(str(b))
+    continuer.set()
+    fini(qtbot, w)
+    assert pyramide(b) and not pyramide(a) and not pyramide(c)
+    assert avis(w).split('\n') == [textes.ACCELERE_UN.format(1, 3),
+                                   textes.ACCELERE_LIGNE.format('a.tif', textes.ANNULE),
+                                   textes.ACCELERE_LIGNE.format('c.tif', textes.ANNULE)]
+
+
+def test_e18_12_issue_de_terminer_dite_malgre_l_annulation(fenetre, qtbot, dossier, monkeypatch):
+    a, b, _ = dossier
+    atteint, continuer = threading.Event(), threading.Event()
+
+    def terminer(garde, *x):
+        atteint.set()
+        assert continuer.wait(20)
+
+    monkeypatch.setattr(acceleration, 'terminer', terminer)
+    w = ouvrir(fenetre, qtbot, a)
+    w.acceleration._a_terminer = [f'{a}.depoli-original']
+    w.acceleration.terminer()
+    assert atteint.wait(10)
+    w.acceleration._lancer(str(b))
+    w.acceleration.annuler()
+    continuer.set()
+    fini(qtbot, w)
+    assert avis(w).split('\n') == [textes.ORIGINAL_SUPPRIME.format('a.tif.depoli-original'),
+                                   textes.ACCELERE_UN.format(0, 1) + textes.ACCELERATION_ARRETEE,
+                                   textes.ACCELERE_LIGNE.format('b.tif', textes.ANNULE)]
+    assert not pyramide(b)
+
+
+def test_nom_a_balises_montre_tel_quel(fenetre, qtbot, dossier):
+    a = dossier[0]
+    nom = '<b>gras & co.tif'
+    a.rename(a.parent / nom)
+    w = ouvrir(fenetre, qtbot, dossier[1])
+    d = choix(qtbot, w)
+    case = next(case for case, x, _ in d.cases if os.path.basename(x) == nom)
+    assert case.toolTip() == '<qt>&lt;b&gt;gras &amp; co.tif</qt>'
+    assert w.flottants.avis.texte.textFormat() == Qt.PlainText
 
 
 def test_e18_12_fermeture_pendant_la_file(fenetre, qtbot, dossier, retenu):

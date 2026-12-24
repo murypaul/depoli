@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import QGridLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from depoli import textes
-from depoli.interface.widgets import Nom, bouton, discret, titre
+from depoli.interface.widgets import Nom, bouton, bulle, discret, titre
 from depoli.lecture import rti, zones
 from depoli.lecture.dossier import nom
 
@@ -150,7 +150,7 @@ class _Fichier(_Copiable, Nom):
         super().__init__()
         self.preparer(valeur, copier)
         self.dire(valeur)
-        self.setToolTip(valeur)
+        self.setToolTip(bulle(valeur))
 
 
 class Table(QGridLayout):

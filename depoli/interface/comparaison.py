@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from depoli import textes
-from depoli.interface.widgets import bouton, flottant
+from depoli.interface.widgets import bouton, bulle, flottant
 
 
 class Etiquette(QWidget):
@@ -35,7 +35,7 @@ class Etiquette(QWidget):
         place = largeur - self.changer.sizeHint().width() - 34
         self.nom.setText(self.nom.fontMetrics().elidedText(nom, Qt.ElideMiddle, max(place, 24)))
         self.nom.setAccessibleName(nom)
-        self.nom.setToolTip(nom if self.nom.text() != nom else '')
+        self.nom.setToolTip(bulle(nom) if self.nom.text() != nom else '')
         self.layout().activate()
         self.resize(self.sizeHint())
 

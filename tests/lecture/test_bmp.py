@@ -162,6 +162,19 @@ def test_e18_13_refus(tmp_path):
             fichier.charger(bmp(tmp_path / f'{nom}.bmp', octets, bits, 4, 4, **options))
 
 
+@pytest.mark.parametrize('masques', [(0xff0000, 0x3e0, 0x1f, 0), (0x7c00, 0x3e0, 0x1f, 0x80000000)])
+def test_e18_13_masques_hors_du_mot(tmp_path, masques):
+    with pytest.raises(Illisible, match=textes.FORMAT):
+        fichier.charger(bmp(tmp_path / 'a.bmp', bytes(32), 16, 4, 4, 56, 3, masques=masques))
+
+
+def test_e18_13_en_tete_long_tronque(tmp_path):
+    chemin = bmp(tmp_path / 'a.bmp', bytes(16), 8, 4, 4, 124)
+    chemin.write_bytes(chemin.read_bytes()[:90])
+    with pytest.raises(Illisible, match=textes.TRONQUE):
+        fichier.charger(chemin)
+
+
 @pytest.mark.parametrize('mode', ['1', 'L', 'P', 'RGB'])
 def test_e18_13_ecrit_par_pillow(tmp_path, mode):
     image = Image.fromarray(fabrique.hasard(31, 45)).convert(mode)

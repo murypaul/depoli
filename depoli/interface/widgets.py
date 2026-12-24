@@ -1,4 +1,6 @@
 """Éléments communs : boutons, libellé abrégé, curseur, rangée."""
+import html
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QWidget
@@ -49,10 +51,16 @@ def case_dialogue(texte=''):
     return case
 
 
+def bulle(texte):
+    """Infobulle d'un nom de fichier ou d'une métadonnée : ses balises éventuelles ne sont pas interprétées."""
+    return f'<qt>{html.escape(texte)}</qt>' if '<' in texte else texte
+
+
 def discret(texte=''):
     """Libellé en gris plus léger."""
     libelle = QLabel(texte)
     libelle.setObjectName('discret')
+    libelle.setTextFormat(Qt.PlainText)    # peut nommer un fichier
     return libelle
 
 
@@ -79,6 +87,7 @@ class Nom(QLabel):
     def __init__(self):
         super().__init__()
         self.complet = ''
+        self.setTextFormat(Qt.PlainText)
         self.setMinimumWidth(1)
 
     def dire(self, texte):

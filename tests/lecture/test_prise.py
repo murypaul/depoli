@@ -95,3 +95,8 @@ def test_e2_12_metadonnees_illisibles(tmp_path):
     assert prise.lire(str(tmp_path / 'a.tif')) is None and prise.lire(str(tmp_path / 'absent')) is None
     Image.fromarray(np.zeros((4, 4), np.uint8)).save(tmp_path / 'b.png')
     assert prise.lire(str(tmp_path / 'b.png')) == []
+
+
+def test_e2_12_reunir_par_mots_entiers():
+    assert prise._reunir('Joanne', 'Ann', 'joanne', '') == 'Joanne / Ann'
+    assert prise._reunir('Dupont Martin', 'Martin', '(c) x', '(C) X') == 'Dupont Martin / (c) x'

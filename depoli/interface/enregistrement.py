@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from depoli import copie, rendu, textes
 from depoli.filtres import AUCUN
 from depoli.interface.vue import DIFFERENCE
-from depoli.interface.widgets import Nom, bouton, bouton_dialogue, case_dialogue, discret, flottant, titre
+from depoli.interface.widgets import Nom, bouton, bouton_dialogue, bulle, case_dialogue, discret, flottant, titre
 from depoli.lecture import zones
 from depoli.lecture.erreurs import Annule
 from depoli.orientation import DROIT
@@ -116,7 +116,7 @@ class Dialogue(QDialog):
 
     def _dire(self):
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
-        self.fichier.setToolTip(self.destination)
+        self.fichier.setToolTip(bulle(self.destination))
         details = [textes.COPIE_FORMAT.format(copie.profondeur(self.image, self.c_tons.isChecked()))]
         if self.image.pages > 1:
             details.append(textes.COPIE_PAGE.format(self.image.pages))
@@ -214,6 +214,7 @@ class Avis(QWidget):
         self.setObjectName('puce')
         flottant(self)
         self.texte = QLabel()
+        self.texte.setTextFormat(Qt.PlainText)
         self.annuler = bouton(textes.COPIE_ANNULER, annuler)
         self.fermer = bouton(textes.FERMER, self.hide)
         self.terminer = bouton(textes.TERMINER, lambda: None)    # original resté à côté (E17.14)
