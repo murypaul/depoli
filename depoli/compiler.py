@@ -1,4 +1,5 @@
 """python -m depoli.compiler"""
+import os
 import subprocess
 import sys
 
@@ -8,9 +9,14 @@ OPTIONS = ['-O3', '-fno-math-errno', '-ffp-contract=off', '-fopenmp', '-shared',
 
 
 def compiler(sortie=BIBLIOTHEQUE):
-    provisoire = sortie.with_suffix('.tmp')
-    subprocess.run(['gcc', *OPTIONS, '-o', str(provisoire), *map(str, SOURCES), '-lm'], check=True)
-    provisoire.replace(sortie)
+    # un nom par processus : sous un nom commun, une compilation écrirait dans la bibliothèque qu'une autre vient de
+    # mettre en place, peut-être déjà chargée
+    provisoire = sortie.with_suffix(f'.{os.getpid()}.tmp')
+    try:
+        subprocess.run(['gcc', *OPTIONS, '-o', str(provisoire), *map(str, SOURCES), '-lm'], check=True)
+        provisoire.replace(sortie)
+    finally:
+        provisoire.unlink(missing_ok=True)
     return sortie
 
 

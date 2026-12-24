@@ -13,7 +13,7 @@ from conftest import GRAND, attendre, pret
 
 from depoli import copie, rendu, systeme, textes
 from depoli.lecture import erreurs, fichier, memoire, segments, zones
-from depoli.orientation import DROITE, MIROIR_H, MIROIR_V, orienter, poser
+from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V, orienter, poser
 from outils import fichiers_de, ralentir
 
 
@@ -108,6 +108,19 @@ def test_e12_05_pose_et_orientation_depuis_le_fichier(ecrire, tmp_path, pose, or
     assert isinstance(image, zones.ImageZones)
     pleine, _, _ = pages(copie.enregistrer(image, tmp_path / 'c.tif', pose, rapide=True))
     np.testing.assert_array_equal(pleine, poser(orienter(a, orientation), pose))
+
+
+@pytest.mark.parametrize('pose', [DROITE, GAUCHE, MIROIR_H, MIROIR_V, (-1, 0, 0, -1), (0, 1, 1, 0), (0, -1, -1, 0)])
+@pytest.mark.parametrize('nc', [1, 3, 4])
+def test_e12_05_niveaux_d_une_copie_pivotee(ecrire, tmp_path, pose, nc):
+    """Chaque niveau réduit est celui de la copie droite, pivoté. Côtés pairs jusqu'au dernier niveau."""
+    image = fichier.charger(ecrire('a.tif', fabrique.hasard(1024, 2048, nc)))
+    droite = pages(copie.enregistrer(image, tmp_path / 'd.tif', rapide=True))[1]
+    pivotee = pages(copie.enregistrer(image, tmp_path / 'p.tif', pose, rapide=True))[1]
+    assert len(droite) == len(pivotee) >= 2
+    for a, b in zip(droite, pivotee, strict=True):
+        a, b = (x.reshape(*x.shape[:2], -1).astype(int) for x in (a, b))
+        assert np.abs(poser(a, pose) - b).max() <= 1
 
 
 def budget(octets):

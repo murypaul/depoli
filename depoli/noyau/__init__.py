@@ -69,6 +69,7 @@ def bibliotheque():
 
 def moitie(px, il, premul):
     """Niveau de pyramide suivant (voir les sources C pour le codage)."""
+    px = np.ascontiguousarray(px)    # une image pivotée arrive comme une vue à pas négatifs
     h, w, nc = px.shape
     d = np.empty(((h + 1) // 2, (w + 1) // 2, nc), np.uint16)
     bibliotheque().depoli_moitie(px.ctypes.data, px.dtype == np.uint16, nc, premul, w, h,
@@ -78,6 +79,7 @@ def moitie(px, il, premul):
 
 def analyse(px, fils):
     """(marques d'écrêtage (h, w), histogramme (3, 256)) des valeurs du fichier."""
+    px = np.ascontiguousarray(px)
     h, w, nc = px.shape
     marques, hist = np.empty((h, w), np.uint8), np.empty((3, 256), np.int64)
     bibliotheque().depoli_analyse(px.ctypes.data, px.dtype == np.uint16, nc, w, h, marques.ctypes.data,
