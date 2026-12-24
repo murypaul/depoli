@@ -20,6 +20,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Corrigé
 
 - Copie « Ouverture rapide » d'une image pivotée ou retournée, sans réglage de tons : les niveaux réduits de la pyramide étaient faux, ou la copie s'interrompait. La pleine définition était juste. Les copies de ce type faites avec la 1.0.0 ou la 1.1.0 sont à refaire.
+- Différence de deux images dont une seule a le contraste local : résultat faux, ou arrêt brutal de Dépoli dans une grande fenêtre.
+- Nom de fichier contenant des balises : montré tel quel.
 - Fenêtre de mise à jour : notes de version mises en forme.
 
 ## [1.1.0] - 2026-12-24

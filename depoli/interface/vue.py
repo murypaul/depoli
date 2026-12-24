@@ -79,6 +79,12 @@ def _tourne(x, y, angle):
     return c * x - s * y, s * x + c * y
 
 
+def _sens(pose):
+    """-1 si la pose retourne l'image : un angle y change de sens."""
+    p, q, r, s = pose
+    return p * s - q * r
+
+
 def _du_cote_actif(champ):
     return property(lambda vue: getattr(vue.aides[vue.actif], champ))
 
@@ -123,6 +129,7 @@ class Vue(QWidget):
         self.facteur = 8                      # amplification de la différence
         self.recalages = {}                   # par paire d'images : le recalage brut de chaque côté
         self.recalant = False                 # outil « Recaler » actif
+        self._avant_cale = None               # paire, vue d'avant de la caler, vue une fois calée
         self._avant = COTE                    # disposition à retrouver après la bascule ou la différence
         self.loupe = False
         self.cote_pipette = 5
@@ -289,6 +296,7 @@ class Vue(QWidget):
             action()
             return
         avant, z, (cx, cy) = self.cale, self.zoom(k), self.centre(k)
+        vue = self._cadrage()
         action()
         if self.cale == avant or self.images[k] is not image:
             return
@@ -296,6 +304,13 @@ class Vue(QWidget):
             self.ajuste, self._zoom = False, z
         if not self.ajuste:
             self._poser_centre(cx, cy, k)
+        if self.cale:
+            self._avant_cale = self._paire(), vue, self._cadrage()
+        elif self._avant_cale and self._avant_cale[::2] == (self._paire(), vue):    # rien n'a bougé entre-temps
+            self.ajuste, self._zoom, self._fx, self._fy, _ = self._avant_cale[1]
+
+    def _cadrage(self):
+        return self.ajuste, self._zoom, self._fx, self._fy, self._pose_commune
 
     def recaler(self, actif):
         """Ouvre ou ferme l'outil ; le recalage reste."""
@@ -304,6 +319,17 @@ class Vue(QWidget):
         self._sans_sauter(lambda: setattr(self, 'recalant', actif))
         self._curseur()
         self.actualiser()
+
+    @property
+    def deplacable(self):
+        """Vrai si l'outil peut déplacer l'image du côté actif."""
+        return self.recalant and self._paire() is not None
+
+    def recalage_vu(self):
+        """(x, y, angle) du côté actif dans le sens de l'écran : x vers la droite, y vers le bas, sens horaire."""
+        dx, dy, angle = self.recalage(self.actif) or SANS_RECALAGE
+        pose = self.aides[self.actif].pose
+        return *appliquer(pose, dx, dy), angle * _sens(pose)
 
     def _ecrire_recalage(self, k, dx, dy, angle):
         paire = self._paire()
@@ -335,12 +361,13 @@ class Vue(QWidget):
         self._ecrire_recalage(k, dx + u, dy + v, angle)
 
     def pivoter(self, pas):
-        """Tourne l'image du côté actif de `pas` centièmes de degré : le point au centre de la vue y reste."""
+        """Tourne l'image du côté actif de `pas` centièmes de degré, dans le sens horaire de l'écran : le
+        point au centre de la vue y reste."""
         if self._paire() is None:
             return
         k = self.actif
         dx, dy, angle = self.recalage(k) or SANS_RECALAGE
-        nouveau = min(max(angle + pas, -ANGLE_MAXI), ANGLE_MAXI)
+        nouveau = min(max(angle + pas * _sens(self.aides[k].pose), -ANGLE_MAXI), ANGLE_MAXI)
         (cx, cy), (w, h) = self.centre(k), self.dims(k)
         x, y = appliquer(transposee(self.aides[k].pose), cx - w / 2, cy - h / 2)
         u, v = _tourne(x - dx, y - dy, nouveau - angle)
@@ -804,6 +831,9 @@ class Vue(QWidget):
         cotes = (0, 1) if self.mode == DIFFERENCE else (k,)
         if any(self.images[c] is None for c in cotes):
             return None
+        if any((self.recalage(c) or SANS_RECALAGE)[2] for c in cotes):
+            # grilles non parallèles : le pointeur lui-même au centre, pour y montrer le pixel que lit la pipette
+            ox, oy = COTE_LOUPE / 2 - u, COTE_LOUPE / 2 - v
         # ce que la fenêtre montre reste dit par `etat` : la loupe le rend ensuite
         avant = [getattr(i, 'etat', None) for i in self.images]
         if self.mode == DIFFERENCE:
@@ -1220,7 +1250,7 @@ class Vue(QWidget):
             if self._glisse:
                 delta = (e.position() - self._dernier) * self.devicePixelRatioF()
                 self._dernier = e.position()
-                if self.recalant and self._paire() is not None:
+                if self.deplacable:
                     z = self.zoom(self.actif)
                     self.decaler(delta.x() / z, delta.y() / z)
                 else:

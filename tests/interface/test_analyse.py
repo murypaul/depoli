@@ -618,3 +618,22 @@ def test_e9_07_rti_avec_outil(fenetre, qtbot, tmp_path):
     assert v._repos.isActive()
     qtbot.waitUntil(lambda: v._exact and v._tampon is not None, timeout=3000)
     np.testing.assert_array_equal(v.composer()[0], rendu_exact(v))
+
+
+@pytest.mark.parametrize('cote', (0, 1))
+def test_e9_06_difference_avec_contraste_local_d_un_seul_cote(paire, cote):
+    """La fenêtre filtrée est une vue avec marge, l'autre non : chacune se lit à son pas."""
+    w, a, b = paire
+    v = w.vue
+    v.lier(False)
+    v.activer(cote)
+    v.contraster(30)
+    v.superposer(BASCULE)
+    v.un_pour_un()
+    vues = []
+    for k in (0, 1):
+        v.activer(k)
+        vues.append(image_a_l_ecran(v, k).astype(int))
+    v.superposer(DIFFERENCE)
+    v.facteur = 1
+    assert np.abs(image_a_l_ecran(v, v.actif) - abs(vues[0] - vues[1])).max() <= 1

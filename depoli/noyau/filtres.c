@@ -118,9 +118,9 @@ void depoli_contraste_local(float *p, long W, long H, long r, float dose, const 
 
 /* Codes flottants vers 0xffRRGGBB ; le fond reste le fond. Avec autre (différence de deux images) :
    |p - autre| x facteur, là où les deux ont une image.
-   p et autre : (h, w) pixels, lignes espacées de pas pixels. */
+   p et autre : (h, w) pixels, lignes espacées de pas et de pas_autre pixels. */
 void depoli_quantifier(const float *p, const float *autre, float facteur, uint32_t *d, long w, long h, long pas,
-                       uint32_t fond, int fils)
+                       long pas_autre, uint32_t fond, int fils)
 {
     const __m128 f = _mm_set1_ps(facteur), signe = _mm_set1_ps(-0.f);
 #pragma omp parallel for schedule(static) num_threads(fils)
@@ -131,7 +131,7 @@ void depoli_quantifier(const float *p, const float *autre, float facteur, uint32
             if (!autre) {
                 *o = a[3] > 0 ? octets(_mm_loadu_ps(a)) : fond;
             } else {
-                const float *b = autre + 4 * (y * pas + x);
+                const float *b = autre + 4 * (y * pas_autre + x);
                 const __m128 ecart = _mm_andnot_ps(signe, _mm_sub_ps(_mm_loadu_ps(a), _mm_loadu_ps(b)));
                 *o = a[3] > 0 && b[3] > 0 ? octets(_mm_mul_ps(ecart, f)) : fond;
             }

@@ -82,7 +82,7 @@ def traiter(fenetre, e):
         Qt.Key_F: fenetre.plein_ecran,
         Qt.Key_F11: fenetre.plein_ecran,
     }
-    if vue.recalant and k in RECALAGES:
+    if vue.deplacable and k in RECALAGES:
         dx, dy = RECALAGES[k]
         n = 10 if maj else 1
         vue.decaler(n * dx, n * dy, entier=True)

@@ -393,6 +393,8 @@ class Fenetre(QWidget):
         if e.type() == QEvent.ActivationChange and hasattr(self, 'vue') and not self.isActiveWindow():
             self.vue.louper(False)    # le relâchement de la touche ira ailleurs
         if e.type() == QEvent.WindowStateChange and hasattr(self, 'vue'):
+            if self.en_plein_ecran():
+                self.vue.recaler(False)    # le panneau de l'outil y est masqué
             self._vide(self.navigation.courant is None)
 
     def resizeEvent(self, e):

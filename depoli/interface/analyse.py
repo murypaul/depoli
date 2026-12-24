@@ -183,8 +183,8 @@ class Panneau(QWidget):
         self.b_recaler.setEnabled(paire or v.recalant)
         self.b_recaler.setChecked(v.recalant)
         for w in (self.decalage, self.pivots, self.consigne_recalage):
-            w.setVisible(v.recalant and paire)
-        dx, dy, angle = v.recalage(v.actif) or (0, 0, 0)
+            w.setVisible(v.deplacable)
+        dx, dy, angle = v.recalage_vu()
         self.decalage.setText(textes.DECALAGE.format(round(dx), round(dy), textes.decimal(angle / 100, '.2f')))
         self.b_annuler.setVisible(any(v.recalage(k) for k in (0, 1)))
 

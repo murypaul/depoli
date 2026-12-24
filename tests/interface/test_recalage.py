@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from depoli import textes
 from depoli.interface.analyse import mentions_analyse
-from depoli.interface.vue import BASCULE, COTE, DIFFERENCE, RIDEAU, SANS_RECALAGE
+from depoli.interface.vue import BASCULE, COTE, COTE_LOUPE, DIFFERENCE, RIDEAU, SANS_RECALAGE
 from depoli.lecture import zones
 from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V, composer
 from outils import glisser, pixels, souris, touche
@@ -532,3 +532,98 @@ def test_e18_2_rideau_et_modificateurs(fenetre, qtbot, deux):
         QApplication.sendEvent(v, e)
     souris(v, QEvent.MouseButtonRelease, pos + QPoint(0, 20))
     assert v.recalage(0) == (10, 10, 0)    # Ctrl ne sert qu'à la lumière d'un RTI
+
+
+@pytest.mark.parametrize('actif', (0, 1))
+def test_e18_7_outil_ouvert_puis_ferme_tailles_differentes(fenetre, qtbot, ecrire, actif):
+    """Sans avoir rien recalé, la vue d'avant revient : « Image entière » et le zoom propre à chaque côté."""
+    a = brut(600, 800)
+    w = comparer(fenetre, qtbot, ecrire('g.png', a), ecrire('p.png', a[:300, :350]))
+    v = w.vue
+    v.activer(actif)
+
+    def recaler_annuler():
+        v.recaler(True)
+        v.decaler(4, 2, entier=True)
+        v.pivoter(10)
+        v.annuler_recalage()
+        v.recaler(False)
+
+    for cadrer in (v.tout, lambda: v.zoomer(3)):
+        cadrer()
+        avant = v.ajuste, v.zoom(0), v.zoom(1), v.affine(0), v.affine(1)
+        for action in (lambda: (v.recaler(True), v.recaler(False)), recaler_annuler):
+            action()
+            assert (v.ajuste, v.zoom(0), v.zoom(1), v.affine(0), v.affine(1)) == avant
+    v.recaler(True)    # la vue déplacée entre-temps reste où elle est
+    v.un_pour_un()
+    v.recaler(False)
+    assert v.zoom() == 1 and not v.ajuste
+
+
+@pytest.mark.parametrize('pose', POSES)
+def test_e18_3_sens_et_valeurs_de_l_ecran(fenetre, qtbot, deux, pose):
+    """+0,1 tourne dans le sens horaire de l'écran, la flèche droite pousse vers la droite, l'affichage le dit."""
+    w = comparer(fenetre, qtbot, deux[0], deux[1])
+    v = w.vue
+    for t in pose:
+        v.tourner(t)
+    ouvrir_outil(w)
+    w.basculer_analyse()
+    v.un_pour_un()
+    touche(w, Qt.Key_Right)
+    touche(w, Qt.Key_Right)
+    touche(w, Qt.Key_Up)
+    assert v.recalage_vu() == (2, -1, 0)
+    assert w.flottants.analyse.decalage.text() == textes.DECALAGE.format(2, -1, '0,00')
+    cy, (p, q, r, s) = v.centre()[1], v.aides[1].pose
+
+    def a_droite():    # le point de l'image vu à 50 pixels à droite du centre
+        x, y = v.point_image(QPointF(milieu(v).x() + 50, milieu(v).y()), 1)
+        return v.vers_vue(x, y, 1), (x, y)
+
+    _, point = a_droite()
+    v.pivoter(100)
+    assert v.vers_vue(*point, 1)[1] > cy + .5    # descendu : sens horaire
+    assert v.recalage_vu()[2] == 100
+    assert v.recalage(1)[2] == 100 * (p * s - q * r)
+
+
+def test_e18_2_l_outil_ne_retient_pas_les_fleches_sans_effet(fenetre, qtbot, deux, ecrire, monkeypatch):
+    ecrire('c.png', brut())
+    w = comparer(fenetre, qtbot, deux[0], deux[1])
+    v = w.vue
+    ouvrir_outil(w)
+    monkeypatch.setattr(w, 'en_plein_ecran', lambda: True)
+    QApplication.sendEvent(w, QEvent(QEvent.WindowStateChange))
+    assert not v.recalant    # panneau masqué
+    monkeypatch.undo()
+    v.recaler(True)
+    v.vider('illisible', 0)
+    assert v.recalant and not v.deplacable
+    avant = v.images[1].chemin
+    touche(w, Qt.Key_Left)
+    qtbot.waitUntil(lambda: v.images[1] is not None and v.images[1].chemin != avant, timeout=5000)
+
+
+@pytest.mark.parametrize('mode', (BASCULE, DIFFERENCE))
+def test_e18_6_loupe_centree_sous_rotation(fenetre, qtbot, deux, mode):
+    a = deux[2]
+    w = comparer(fenetre, qtbot, deux[0], deux[1])
+    v = w.vue
+    ouvrir_outil(w)
+    v.superposer(mode)
+    v.recaler(True)
+    v.pivoter(1234)
+    v.zoomer(4 / v.zoom())
+    v.louper(True)
+    n = COTE_LOUPE // 2
+    for dx in range(-40, 41, 9):
+        for dy in range(-30, 31, 7):
+            v.pointeur = QPointF(milieu(v).x() + dx + .5, milieu(v).y() + dy + .5)
+            i, j = v.pixel_sous(v.pointeur)
+            attendu = a[j, i]
+            if mode == DIFFERENCE:
+                x, y = v.point_image(v.pointeur, 0)
+                attendu = np.minimum(abs(attendu - a[int(y), int(x)]) * v.facteur, 255)
+            assert np.abs(rvb(v.composer_loupe()[0])[n, n] - attendu).max() <= 1

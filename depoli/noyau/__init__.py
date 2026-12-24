@@ -9,7 +9,7 @@ import numpy as np
 SOURCES = sorted(Path(__file__).parent.glob('*.c'))
 EN_TETES = sorted(Path(__file__).parent.glob('*.h'))
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 7
+ABI = 8
 
 
 def coeurs():
@@ -49,7 +49,7 @@ def bibliotheque():
         lib.depoli_colorer.argtypes = [p, n, p, i]
         lib.depoli_contraste_local.argtypes = [p, n, n, n, ctypes.c_float, p, p, p, p, u, i]
         lib.depoli_doubler.argtypes = [p, n, p, n, n, n, n, p, p, u, i]
-        lib.depoli_quantifier.argtypes = [p, p, ctypes.c_float, p, n, n, n, u, i]
+        lib.depoli_quantifier.argtypes = [p, p, ctypes.c_float, p, n, n, n, n, u, i]
         lib.depoli_analyse.argtypes = [p, i, i, n, n, p, p, i]
         lib.depoli_reduire.argtypes = [p, n, n, p, i]
         lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
@@ -206,9 +206,11 @@ def contraste_local(codes, rayon, dose, matrice=None, fond=None, fils=FILS):
 
 
 def quantifier(codes, fond, autre=None, facteur=1.0, fils=FILS):
-    """Codes (h, w, 4) en 0xffRRGGBB (h, w) ; avec `autre`, de même disposition : la différence, amplifiée."""
+    """Codes (h, w, 4) en 0xffRRGGBB (h, w) ; avec `autre`, de même taille : la différence, amplifiée."""
     h, w = codes.shape[:2]
     d = np.empty((h, w), np.uint32)
-    bibliotheque().depoli_quantifier(codes.ctypes.data, None if autre is None else autre.ctypes.data, facteur,
-                                     d.ctypes.data, w, h, codes.strides[0] // 16, fond, fils)
+    # chacun a son pas : une fenêtre passée par le contraste local est une vue sans sa marge
+    vers, pas = (None, 0) if autre is None else (autre.ctypes.data, autre.strides[0] // 16)
+    bibliotheque().depoli_quantifier(codes.ctypes.data, vers, facteur, d.ctypes.data, w, h, codes.strides[0] // 16,
+                                     pas, fond, fils)
     return d
