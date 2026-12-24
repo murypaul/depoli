@@ -3,9 +3,7 @@ import os
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -18,7 +16,7 @@ from PySide6.QtWidgets import (
 from depoli import copie, rendu, textes
 from depoli.filtres import AUCUN
 from depoli.interface.vue import DIFFERENCE
-from depoli.interface.widgets import Nom, bouton, discret, flottant, titre
+from depoli.interface.widgets import Nom, bouton, bouton_dialogue, case_dialogue, discret, flottant, titre
 from depoli.lecture import zones
 from depoli.lecture.erreurs import Annule
 from depoli.orientation import DROIT
@@ -40,12 +38,6 @@ def resume(pose, reglages):
         parties.append(textes.RESUME_GRIS)
     texte = ', '.join(parties) or textes.SANS_MODIFICATION
     return texte[0].upper() + texte[1:]
-
-
-def _bouton(texte, action):
-    b = bouton(texte, action, nom='plein_texte', focus=None)
-    b.setAutoDefault(True)
-    return b
 
 
 class Dialogue(QDialog):
@@ -73,10 +65,10 @@ class Dialogue(QDialog):
             self.calcule = discret(textes.COPIE_RTI.format(textes.RENDUS[image.cle[1]].lower()))
             boite.addWidget(self.calcule)
 
-        self.c_rotation = QCheckBox(textes.COPIE_ROTATION)
+        self.c_rotation = case_dialogue(textes.COPIE_ROTATION)
         self.c_rotation.setChecked(pose != DROIT)
         self.c_rotation.setEnabled(pose != DROIT)
-        self.c_tons = QCheckBox(textes.COPIE_TONS)    # jamais coché d'avance
+        self.c_tons = case_dialogue(textes.COPIE_TONS)    # jamais coché d'avance
         actifs = (reglages.exposition, reglages.contraste, reglages.negatif, reglages.gris)
         possibles = copie.tons_possibles(image)
         self.c_tons.setEnabled(any(actifs) and possibles)
@@ -84,16 +76,11 @@ class Dialogue(QDialog):
         note.setContentsMargins(26, 0, 0, 0)
         # une image qui ne s'affiche pas ne s'écrit que morceau par morceau
         hors = image is parent.vue.hors[parent.vue.actif]
-        self.c_rapide = QCheckBox(textes.RAPIDE)
+        self.c_rapide = case_dialogue(textes.RAPIDE)
         self.c_rapide.setChecked(hors)
         self.c_rapide.setEnabled(not hors)
         note_rapide = discret(textes.RAPIDE_NOTE)
         note_rapide.setContentsMargins(26, 0, 0, 0)
-        for case in (self.c_rotation, self.c_tons, self.c_rapide):
-            palette = case.palette()    # coche claire sur fond sombre, comme le reste de l'interface
-            palette.setColor(QPalette.Base, QColor('#1e1e1e'))
-            palette.setColor(QPalette.Text, QColor('#ededed'))
-            case.setPalette(palette)
         for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
             boite.addWidget(w)
         for case in (self.c_rotation, self.c_tons, self.c_rapide):
@@ -101,7 +88,7 @@ class Dialogue(QDialog):
 
         ligne = QHBoxLayout()
         self.fichier = Nom()
-        self.changer = _bouton(textes.COPIE_CHANGER, self.choisir)
+        self.changer = bouton_dialogue(textes.COPIE_CHANGER, self.choisir)
         ligne.addWidget(self.fichier, 1)
         ligne.addWidget(self.changer)
         boite.addSpacing(6)
@@ -115,8 +102,8 @@ class Dialogue(QDialog):
 
         actions = QHBoxLayout()
         actions.addStretch()
-        self.annuler = _bouton(textes.COPIE_ANNULER, self.reject)
-        self.valider = _bouton(textes.COPIE_VALIDER, self.accept)
+        self.annuler = bouton_dialogue(textes.COPIE_ANNULER, self.reject)
+        self.valider = bouton_dialogue(textes.COPIE_VALIDER, self.accept)
         actions.addWidget(self.annuler)
         actions.addWidget(self.valider)
         boite.addLayout(actions)

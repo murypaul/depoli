@@ -7,18 +7,11 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from depoli import acceleration, remplacement, textes
-from depoli.interface.widgets import bouton, discret, titre
+from depoli.interface.widgets import bouton_dialogue, case_dialogue, discret, titre
 from depoli.lecture.erreurs import Annule
-
-
-def _bouton(texte, action):
-    b = bouton(texte, action, nom='plein_texte', focus=None)
-    b.setAutoDefault(True)
-    return b
 
 
 class _Base(QDialog):
@@ -48,8 +41,8 @@ class _Base(QDialog):
     def _boutons(self, refuser, accepter):
         actions = QHBoxLayout()
         actions.addStretch()
-        self.annuler = _bouton(refuser, self.reject)
-        self.valider = _bouton(accepter, self.accept)
+        self.annuler = bouton_dialogue(refuser, self.reject)
+        self.valider = bouton_dialogue(accepter, self.accept)
         actions.addWidget(self.annuler)
         actions.addWidget(self.valider)
         self.boite.addSpacing(6)
@@ -96,7 +89,7 @@ class Choix(_Base):
         self.boite.addWidget(self.etat)
         self.boite.addWidget(self.total)
         actions = self._boutons(textes.COPIE_ANNULER, textes.ACCELERER_VALIDER_PLUSIEURS)
-        self.tout = _bouton(textes.TOUT_COCHER, self._tout_cocher)
+        self.tout = bouton_dialogue(textes.TOUT_COCHER, self._tout_cocher)
         self.tout.setAutoDefault(False)    # Entrée sur une case ne doit pas tout cocher
         self.tout.setEnabled(False)        # pas avant la fin : il en manquerait
         actions.insertWidget(0, self.tout)
@@ -104,14 +97,10 @@ class Choix(_Base):
 
     def ajouter(self, chemin, poids, ajout, cause, mentions):
         nom = os.path.basename(chemin)
-        case = QCheckBox()
+        case = case_dialogue()
         case.setText(case.fontMetrics().elidedText(nom, Qt.ElideMiddle, 360).replace('&', '&&'))
         case.setToolTip(nom)
         case.setAccessibleName(nom)
-        palette = case.palette()    # coche claire sur fond sombre, comme le reste de l'interface
-        palette.setColor(QPalette.Base, QColor('#1e1e1e'))
-        palette.setColor(QPalette.Text, QColor('#ededed'))
-        case.setPalette(palette)
         case.setEnabled(not cause)
         case.toggled.connect(lambda _: self._compter())
         ligne = QHBoxLayout()

@@ -1,6 +1,7 @@
 """Éléments communs : boutons, libellé abrégé, curseur, rangée."""
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QWidget
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QWidget
 
 from depoli import textes
 from depoli.interface.pictogrammes import icone
@@ -29,6 +30,23 @@ def titre(texte):
     libelle = QLabel(texte)
     libelle.setStyleSheet('font-size: 16px; font-weight: 600;')
     return libelle
+
+
+def bouton_dialogue(texte, action):
+    """Bouton d'un dialogue : Entrée l'actionne quand il a le clavier."""
+    b = bouton(texte, action, nom='plein_texte', focus=None)
+    b.setAutoDefault(True)
+    return b
+
+
+def case_dialogue(texte=''):
+    """Case à coche claire sur fond sombre, comme le reste de l'interface."""
+    case = QCheckBox(texte)
+    palette = case.palette()
+    palette.setColor(QPalette.Base, QColor('#1e1e1e'))
+    palette.setColor(QPalette.Text, QColor('#ededed'))
+    case.setPalette(palette)
+    return case
 
 
 def discret(texte=''):
