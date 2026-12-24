@@ -206,3 +206,88 @@ def test_e2_12_metadonnees_illisibles_dites(fenetre, qtbot, ecrire, monkeypatch)
     w = fenetre(ecrire('a.png', fabrique.hasard(20, 30)))
     touche(w, Qt.Key_I)
     assert _prise(w, qtbot) == {} and w.infos.etat_prise.text() == textes.PRISE_ILLISIBLE
+
+
+def _rangees(table):
+    """{libellé affiché : [texte affiché de chaque image, None si la case est vide]}"""
+    sortie = {}
+    for rang in range(table.rowCount()):
+        cases = [table.itemAtPosition(rang, c) for c in (0, 1, 2)]
+        if cases[0] is not None:
+            textes_ = [c and c.widget().text().replace('\u200b', '') for c in cases]
+            sortie[textes_[0]] = textes_[1:]
+    return sortie
+
+
+def test_e18_08_apparier():
+    from depoli.interface.infos import apparier
+
+    a, b = [('A', '1'), ('C', '3'), ('D', '4')], [('A', '1'), ('B', '2'), ('C', '5'), ('E', '6')]
+    assert apparier([a, b]) == [('A', ['1', '1']), ('B', [None, '2']), ('C', ['3', '5']), ('E', [None, '6']),
+                                ('D', ['4', None])]
+    assert apparier([a]) == [(n, [v]) for n, v in a] and apparier([[], []]) == []
+
+
+def test_e18_08_deux_images(fenetre, qtbot, tmp_path, ecrire):
+    exif = Image.Exif()
+    exif[315], exif[305] = 'Zoe', 'Atelier'
+    a = _jpeg(tmp_path / 'a.jpg', exif=exif, dpi=(300, 300))
+    exif[305] = 'Autre'
+    exif[33432] = 'CC BY'
+    b = _jpeg(tmp_path / 'b.jpg', exif=exif)
+    w = fenetre(a, taille=(1200, 700))
+    touche(w, Qt.Key_I)
+    seule = w.infos.width()
+    w.comparer(str(b))
+    attendre(qtbot, w)
+    assert _prise(w, qtbot)['Logiciel'] == 'Autre'    # celles du côté actif
+    lues, prises = _rangees(w.infos.table), _rangees(w.infos.table_prise)
+    assert lues['Dimensions'] == ['30 × 20', '30 × 20'] and lues['Fichier'] == ['a.jpg', 'b.jpg']
+    assert lues['≠ Résolution'] == ['300 ppp', None]
+    assert prises == {'Auteur': ['Zoe', 'Zoe'], '≠ Droits': [None, 'CC BY'], '≠ Logiciel': ['Atelier', 'Autre']}
+    assert w.infos.width() > seule and w.infos.widget().minimumSizeHint().width() <= w.infos.width()
+    w.vue.activer(0)
+    QApplication.processEvents()
+    assert _rangees(w.infos.table) == lues and w.infos.prise[-1] == ('Logiciel', 'Atelier')    # colonnes à leur place
+    w.fermer_comparaison()
+    QApplication.processEvents()
+    assert w.infos.width() == seule and _rangees(w.infos.table_prise) == {'Auteur': ['Zoe', None],
+                                                                          'Logiciel': ['Atelier', None]}
+
+
+def test_e18_08_un_cote_illisible_n_est_pas_une_difference(fenetre, qtbot, tmp_path, monkeypatch):
+    from depoli.lecture import prise
+
+    exif = Image.Exif()
+    exif[315] = 'Zoe'
+    a, b = _jpeg(tmp_path / 'a.jpg', exif=exif), _jpeg(tmp_path / 'b.jpg', exif=exif)
+    vraie = prise.lire
+    monkeypatch.setattr(prise, 'lire', lambda c: None if c == str(b) else vraie(c))
+    w = fenetre(a)
+    touche(w, Qt.Key_I)
+    w.comparer(str(b))
+    attendre(qtbot, w)
+    _prise(w, qtbot)
+    assert _rangees(w.infos.table_prise) == {'Auteur': ['Zoe', None]}
+    assert w.infos.etat_prise.text() == 'Métadonnées illisibles : b.jpg'
+
+
+def test_e18_09_un_clic_copie_la_valeur_entiere(fenetre, qtbot, tmp_path):
+    exif = Image.Exif()
+    exif[33432] = 'https://exemple.org/' + 'long' * 200
+    nom = 'un_nom_de_fichier_' + 'tres_' * 20 + 'long.jpg'
+    w = fenetre(_jpeg(tmp_path / nom, exif=exif), taille=(1000, 700))
+    touche(w, Qt.Key_I)
+    _prise(w, qtbot)
+    droits = w.infos.table_prise.itemAtPosition(0, 1).widget()
+    assert droits.text().endswith('…') and '\u200b' in droits.text()
+    fichier = w.infos.table.itemAtPosition(0, 1).widget()
+    assert fichier.text() != nom
+    for case, attendu in ((droits, exif[33432]), (fichier, nom)):
+        QApplication.clipboard().clear()
+        w.flottants.avis.hide()
+        qtbot.mouseClick(case, Qt.RightButton)
+        assert QApplication.clipboard().text() == ''
+        qtbot.mouseClick(case, Qt.LeftButton)
+        assert QApplication.clipboard().text() == attendu
+        assert w.flottants.avis.isVisible() and w.flottants.avis.texte.text() == textes.VALEUR_COPIEE

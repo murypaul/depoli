@@ -96,7 +96,7 @@ class Dialogue(QDialog):
             case.setPalette(palette)
         for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
             boite.addWidget(w)
-        for case in (self.c_rotation, self.c_rapide):
+        for case in (self.c_rotation, self.c_tons, self.c_rapide):
             case.toggled.connect(lambda _: self._dire())
 
         ligne = QHBoxLayout()
@@ -106,10 +106,7 @@ class Dialogue(QDialog):
         ligne.addWidget(self.changer)
         boite.addSpacing(6)
         boite.addLayout(ligne)
-        details = [textes.COPIE_FORMAT.format(image.bits_tableau)]
-        if image.pages > 1:
-            details.append(textes.COPIE_PAGE.format(image.pages))
-        self.format = discret('   '.join(details))
+        self.format = discret()
         self.erreur = QLabel()
         self.erreur.setObjectName('modifie')
         self.erreur.setWordWrap(True)
@@ -133,6 +130,10 @@ class Dialogue(QDialog):
     def _dire(self):
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(self.destination)
+        details = [textes.COPIE_FORMAT.format(copie.profondeur(self.image, self.c_tons.isChecked()))]
+        if self.image.pages > 1:
+            details.append(textes.COPIE_PAGE.format(self.image.pages))
+        self.format.setText('   '.join(details))
         cause = textes.NOM_PRIS if copie.existe(self.destination) else ''
         if not cause and self.c_rapide.isChecked() and isinstance(self.image, zones.HorsMemoire):
             cause = self.image.empeche_copie(self.choix()[0])

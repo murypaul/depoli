@@ -8,7 +8,7 @@
 #include <emmintrin.h>
 #include "commun.h"
 
-#define ABI 6
+#define ABI 7
 
 int depoli_abi(void) { return ABI; }
 

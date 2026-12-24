@@ -6,7 +6,7 @@ import unicodedata
 from depoli.remplacement import GARDE, SUFFIXE_PARTIEL
 
 EXTENSIONS_RTI = ('.ptm', '.rti', '.hsh')
-EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.heic', '.heif', '.nef', *EXTENSIONS_RTI)
+EXTENSIONS = ('.tif', '.tiff', '.jpg', '.jpeg', '.png', '.heic', '.heif', '.bmp', '.nef', *EXTENSIONS_RTI)
 INFO = 'info.json'    # un RTI Relight : le dossier entier, ouvert par ce fichier
 
 

@@ -30,20 +30,21 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `commun.h` | lecture d'un pixel en lumière linéaire, partagée |
 | `rendu.c` | pixels d'écran depuis l'image décodée, marques d'écrêtage |
 | `niveaux.c` | niveaux de pyramide, marques et histogramme |
-| `copie.c` | tons d'une copie enregistrée |
+| `copie.c` | tons d'une copie enregistrée, en 16 bits |
 | `rti.c` | éclairage d'un RTI, réductions des coefficients |
 | `filtres.c` | couleurs décorrélées, contraste local, quantification et différence des codes flottants |
 
 | `lecture/` | Rôle |
 |---|---|
 | `fichier.py` | `charger()` : point d'entrée, aperçu des fichiers longs à lire |
-| `formats.py` | TIFF, PNG, JPEG, HEIF : en-tête, contrôles, décodage |
+| `formats.py` | TIFF, PNG, JPEG, HEIF, BMP : en-tête, contrôles, décodage |
+| `bmp.py` | décodeur BMP : palettes, champs de bits, RLE ; un alpha n'est lu que s'il est déclaré |
 | `nef.py` | aperçu JPEG intégré d'un NEF |
 | `segments.py` | TIFF bande par bande ou tuile par tuile |
 | `zones.py` | TIFF dont les valeurs restent dans le fichier : `HorsMemoire`, `ImageZones`, fil `Lecteur`, parcours du fichier |
 | `charge.py` | image décodée (`Charge`), pyramide, profil |
 | `rti.py`, `rti_fichiers.py` | modèle d'un RTI et lecture des fichiers PTM, HSH, Relight |
-| `prise.py` | prise de vue montrée dans « Infos » : EXIF, XMP, IPTC, lus dans leur propre fil, panneau ouvert seulement ; ni GPS, ni date de modification ; auteur ou droits qui se contredisent : tous montrés |
+| `prise.py` | prise de vue montrée dans « Infos » : EXIF, XMP, IPTC, lus dans leur propre fil, panneau ouvert seulement, pour une image ou les deux comparées ; ni GPS, ni date de modification ; auteur ou droits qui se contredisent : tous montrés |
 | `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul ; préchargement du dossier |
 | `dossier.py`, `balises.py`, `memoire.py`, `erreurs.py` | images d'un dossier, métadonnées TIFF, budget de mémoire, causes d'échec |
 
@@ -218,10 +219,10 @@ Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 terme
 
 ## Enregistrer une copie
 
-Copie TIFF (deflate, prédicteur) du côté actif : même profondeur, mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Nom proposé : `<nom>_copie.tif`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près.
+Copie TIFF (deflate, prédicteur) du côté actif : même profondeur (16 bits si les tons sont recalculés), mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Nom proposé : `<nom>_copie.tif`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près.
 
 - Rotation et retournement : pixels de l'original, réarrangés.
-- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste) ; 16 bits si la source est en 16 bits, 8 bits sinon. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition ; Adobe RGB 8 bits, où un canal sombre peut s'écarter de 10 niveaux ; fichiers 8 bits linéaires. Profil à tables ou illisible : tons non proposés.
+- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste), et écrits en 16 bits même depuis un fichier de 8 bits : dans un canal sombre, un pas de code Adobe RGB 8 bits vaut jusqu'à 13 niveaux d'écran. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition. Profil à tables ou illisible : tons non proposés.
 - Métadonnées reprises : EXIF et GPS, XMP, IPTC, date, auteur, droits, description, appareil, logiciel, champs de Windows. Non reprises : note du fabricant, interopérabilité, dimensions EXIF, vignettes, ressources Photoshop hors IPTC, balises GeoTIFF, GDAL et privées, descriptions de tifffile, ImageJ ou OME, autres pages, commentaire JPEG, XMP étendu.
 - HEIF : EXIF et XMP repris ; un profil décrit en nclx est écrit en ICC.
 - Pas de copie : NEF, canaux supplémentaires autres qu'un alpha.

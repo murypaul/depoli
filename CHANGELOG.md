@@ -7,9 +7,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Ajouté
 
 - « Infos » : prise de vue (date, auteur, droits, appareil, objectif, focale, vitesse, ouverture, ISO, logiciel), lue dans l'EXIF, le XMP et l'IPTC.
+- « Infos » en comparaison : une colonne par image, lignes différentes signalées par « ≠ ».
+- « Infos » : un clic sur une valeur la copie.
+- BMP, de 1 à 32 bits par pixel, palettes et RLE compris.
 
 ### Modifié
 
+- Copie aux tons recalculés : toujours en 16 bits. Depuis un Adobe RGB 8 bits, un canal sombre pouvait s'écarter de l'affichage de 10 niveaux.
 - Fenêtre de mise à jour : notes de version mises en forme.
 
 ## [1.1.0] - 2026-12-24

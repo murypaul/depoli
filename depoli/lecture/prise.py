@@ -13,7 +13,6 @@ from depoli.lecture import balises
 from depoli.lecture.fils import Travailleur
 
 XMP_MAXI = 16 << 20
-LONGUEUR = 400    # caractères affichés d'une valeur
 RETENUES = 500    # fichiers dont la réponse est gardée
 RDF = '{http://www.w3.org/1999/02/22-rdf-syntax-ns#}'
 ESPACES = {'http://purl.org/dc/elements/1.1/': 'dc', 'http://ns.adobe.com/exif/1.0/': 'exif',
@@ -23,8 +22,7 @@ ESPACES = {'http://purl.org/dc/elements/1.1/': 'dc', 'http://ns.adobe.com/exif/1
 
 
 def _propre(texte):
-    texte = ' '.join(''.join(c if c.isprintable() else ' ' for c in texte).split())
-    return texte if len(texte) <= LONGUEUR else texte[:LONGUEUR] + '…'
+    return ' '.join(''.join(c if c.isprintable() else ' ' for c in texte).split())
 
 
 def _decoder(octets):
@@ -193,33 +191,31 @@ class Prises(Travailleur):
 
     def __init__(self):
         super().__init__()
-        self._voulue, self._lues = None, {}    # (chemin, signature) -> lignes, ou None
+        self._voulues, self._lues = [], {}    # clés (chemin, signature) ; {clé : lignes, ou None}
         self._lancer(self._travailler)
 
-    def demander(self, image):
-        """(prête, lignes) de l'image ; pas prête : la lecture est lancée, `lue` suivra."""
-        cle = image.chemin, image.signature
+    def demander(self, images):
+        """(prête, lignes) de chaque image ; pas prête : la lecture est lancée, `lue` suivra."""
+        cles = [(i.chemin, i.signature) for i in images]
         with self._verrou:
-            if cle in self._lues:
-                return True, self._lues[cle]
-            if cle != self._voulue:
-                self._voulue = cle
-                self._verrou.notify_all()
-        return False, []
+            self._voulues = [c for c in cles if c not in self._lues]
+            self._verrou.notify_all()
+            return [(c in self._lues, self._lues.get(c, [])) for c in cles]
 
     def _travailler(self):
         while True:
             with self._verrou:
-                while not self._arret and (self._voulue is None or self._voulue in self._lues):
+                while not self._arret and not self._voulues:
                     self._verrou.wait()
                 if self._arret:
                     return
-                cle = self._voulue
+                cle = self._voulues[0]
             resultat = lire(cle[0])
             with self._verrou:
                 while len(self._lues) >= RETENUES:
                     del self._lues[next(iter(self._lues))]
                 self._lues[cle] = resultat
+                self._voulues = [c for c in self._voulues if c != cle]
                 if self._arret:
                     return
             self.lue.emit()

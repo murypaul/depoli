@@ -1,4 +1,4 @@
-"""En-têtes et décodage des TIFF, PNG, JPEG et HEIF.
+"""En-têtes et décodage des TIFF, PNG, JPEG, HEIF et BMP.
 
 Un décodage rend (tableau (h, w, c), orientation, profil, pages, alpha, inverse, (format, compression, résolution)),
 dans le repère du fichier."""
@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from depoli import couleur, noyau, systeme, textes
-from depoli.lecture import memoire
+from depoli.lecture import bmp, memoire
 from depoli.lecture.erreurs import Illisible, verifier
 
 SIGNATURES_TIFF = (b'II*\0', b'MM\0*', b'II+\0', b'MM\0+')
@@ -267,4 +267,7 @@ def decoder(donnees, annule):
         return _png(donnees, flux, annule)
     if tete[:3] == b'\xff\xd8\xff':
         return jpeg(flux, annule)
+    if tete[:2] == b'BM':
+        *image, (nom, compression, par_metre, profondeur) = bmp.decoder(donnees, annule)
+        return *image, (nom, compression, _resolution(*par_metre, .0254), profondeur)
     raise Illisible(textes.FORMAT)

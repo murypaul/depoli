@@ -241,7 +241,7 @@ def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genr
         resolution = resolution[::-1]
     image = Charge(chemin, orienter(valeurs, orientation), orientation, pages, premul=alpha == 1,
                    signature=signature, format=format_, compression=compression, resolution=resolution,
-                   profondeur=profondeur[0] if profondeur and profondeur[0] > 8 else 0)
+                   profondeur=profondeur[0] if profondeur else 0)
     preparer_couleur(image, profil, inverse)
     _pyramide(image, annule)
     return image

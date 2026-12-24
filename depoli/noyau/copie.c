@@ -1,5 +1,5 @@
 /* Tons d'une copie enregistrée : calculés depuis les codes du fichier, réécrits dans son propre espace de couleur,
-   en double précision. */
+   en double précision, sur 16 bits quelle que soit la profondeur lue. */
 #include <math.h>
 #include <stdint.h>
 
@@ -30,20 +30,19 @@ INLINE void produit(const double *m, double *v)
    du fichier vers sRGB linéaire et retour. assoc : couleur multipliée par l'alpha dans les codes du fichier. */
 void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const double *il, long ni,
                    const double *lum, double gain, double k, const double *vers, const double *retour,
-                   const double *ol, long no, void *dst, int fils)
+                   const double *ol, long no, uint16_t *dst, int fils)
 {
     const int couleurs = nc <= 2 ? 1 : 3, alpha = nc == 2 || nc == 4;
-    const long maxi = t16 ? 65535 : 255;
+    const long maxi = t16 ? 65535 : 255, large = 65535 / maxi;    /* large : du code lu au code de 16 bits */
 #define LU(p) (t16 ? (long)((const uint16_t *)src)[p] : (long)((const uint8_t *)src)[p])
-#define MIS(p, x) do { if (t16) ((uint16_t *)dst)[p] = (uint16_t)(x); else ((uint8_t *)dst)[p] = (uint8_t)(x); } while (0)
 #pragma omp parallel for schedule(static) num_threads(fils)
     for (long i = 0; i < n; i++) {
         const long p = i * nc;
         const long a = alpha ? LU(p + nc - 1) : maxi;
         double v[3] = {0, 0, 0};
-        if (alpha) MIS(p + nc - 1, a);
+        if (alpha) dst[p + nc - 1] = (uint16_t)(a * large);
         if (assoc && !a) {    /* rien par quoi diviser : le pixel reste tel quel */
-            for (int c = 0; c < couleurs; c++) MIS(p + c, LU(p + c));
+            for (int c = 0; c < couleurs; c++) dst[p + c] = (uint16_t)(LU(p + c) * large);
             continue;
         }
         for (int c = 0; c < couleurs; c++) {
@@ -71,12 +70,11 @@ void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const do
             double r = sqrt(borne(v[c])) * (no - 1);
             long j = (long)r;
             if (j > no - 2) j = no - 2;
-            double code = (table[j] + (r - j) * (table[j + 1] - table[j])) * maxi;
+            double code = (table[j] + (r - j) * (table[j + 1] - table[j])) * 65535;
             long sortie_ = (long)(code + .5);
             if (assoc) sortie_ = (sortie_ * a + maxi / 2) / maxi;
-            MIS(p + c, sortie_);
+            dst[p + c] = (uint16_t)sortie_;
         }
     }
 #undef LU
-#undef MIS
 }

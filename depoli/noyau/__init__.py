@@ -9,7 +9,7 @@ import numpy as np
 SOURCES = sorted(Path(__file__).parent.glob('*.c'))
 EN_TETES = sorted(Path(__file__).parent.glob('*.h'))
 BIBLIOTHEQUE = Path(__file__).with_name('_noyau.so')
-ABI = 6
+ABI = 7
 
 
 def coeurs():
@@ -104,9 +104,9 @@ def marquer(marques, a, etendue, dst, couleurs, fils=FILS):
 
 
 def copier(px, assoc, il, lum, gain, k, vers, retour, ol, fils=FILS):
-    """Tons de la copie : codes du fichier (h, w, c) vers codes du même espace (voir les sources C)."""
+    """Tons de la copie : codes du fichier (h, w, c) vers codes de 16 bits du même espace (voir les sources C)."""
     px = np.ascontiguousarray(px)
-    d = np.empty_like(px)
+    d = np.empty(px.shape, np.uint16)
     il, ol, vers, retour = (np.ascontiguousarray(t, np.float64) for t in (il, ol, vers, retour))
     lum = None if lum is None else np.ascontiguousarray(lum, np.float64)
     bibliotheque().depoli_copier(px.ctypes.data, px.dtype == np.uint16, px.shape[2], assoc, px.shape[0] * px.shape[1],

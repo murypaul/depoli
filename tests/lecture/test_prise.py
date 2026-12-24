@@ -87,7 +87,7 @@ def test_e2_12_valeurs_abimees():
     for xmp in (b'<x:xmpmeta', bombe, b'\xff' * 50, b''):
         b = Balises({700: (1, len(xmp), xmp), 315: (2, 5000, b'a' * 5000)}, {33434: (5, 1, bytes(8))})
         lues = dict(prise.lignes(b))
-        assert list(lues) == ['Auteur'] and len(lues['Auteur']) == prise.LONGUEUR + 1
+        assert list(lues) == ['Auteur'] and lues['Auteur'] == 'a' * 5000    # abrégé à l'écran seulement
 
 
 def test_e2_12_metadonnees_illisibles(tmp_path):

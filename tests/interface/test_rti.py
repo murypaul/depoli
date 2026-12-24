@@ -350,7 +350,8 @@ def test_copie(fenetre, qtbot, tmp_path, ptm):
     d.accept()
     qtbot.waitUntil(lambda: not w.copies.ecriture.occupe(), timeout=5000)
     negatif = tifffile.imread(d.destination).astype(int)
-    assert d.destination.endswith('ptm-lrgb_copie_2.tif') and np.abs(negatif - (255 - reference((0, 0)))).max() <= 2
+    assert d.destination.endswith('ptm-lrgb_copie_2.tif')
+    assert np.abs(negatif / 257 - (255 - reference((0, 0)))).max() <= 2
     f.relight(tmp_path / 'stele', f.aleatoire(9, H, W), 'ptm', 'lrgb')
 
     assert copie.proposer(tmp_path / 'stele' / 'info.json') == str(tmp_path / 'stele_copie.tif')

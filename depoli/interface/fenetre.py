@@ -92,6 +92,7 @@ class Fenetre(QWidget):
         self.infos = Infos()
         self.infos.ecretees.clicked.connect(self.ecreter)
         self.infos.calcul.clicked.connect(self.calculer)
+        self.infos.copie.connect(self._copier_valeur)
         self.infos.hide()
         self.milieu = groupe(self.vue, self.infos, ecart=0)
         boite = QVBoxLayout(self)
@@ -200,9 +201,17 @@ class Fenetre(QWidget):
         if image is not None:
             QApplication.clipboard().setImage(image)
             cause = textes.VUE_COPIEE.format(image.width(), image.height())
+        if cause:
+            self._dire_bref(cause)
+
+    def _copier_valeur(self, valeur):
+        QApplication.clipboard().setText(valeur)
+        self._dire_bref(textes.VALEUR_COPIEE)
+
+    def _dire_bref(self, texte):
         avis = self.flottants.avis
-        if cause and not (avis.isVisible() and avis.annuler.isVisibleTo(avis)):    # pas sur une écriture en cours
-            avis.dire(cause, bref=True)
+        if not (avis.isVisible() and avis.annuler.isVisibleTo(avis)):    # pas sur une écriture en cours
+            avis.dire(texte, bref=True)
 
     def annuler_ecriture(self):
         """Bouton de l'avis : la copie ou l'accélération en cours."""
@@ -303,8 +312,9 @@ class Fenetre(QWidget):
         self.etat.renseigner(self.vue)
         self.navigation.analyser(self.infos_ouvertes)
         if self.infos_ouvertes:
-            image = self.vue.image
-            self.infos.montrer(image, self.vue.ecran, image and self.navigation.prises.demander(image))
+            images = [self.vue.images[k] for k in self.vue.cotes()]
+            prises = iter(self.navigation.prises.demander([i for i in images if i is not None]))
+            self.infos.montrer(images, self.vue.actif, self.vue.ecran, [i and next(prises) for i in images])
         self.etat.ranger(self.vue, self.width())
 
     def _analyse_faite(self, image, reussie):

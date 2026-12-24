@@ -128,6 +128,7 @@ def _inverses(courbes):
 def tonalite(image, reglages, inverse=False, assoc=False):
     """Fonction qui recalcule une bande (h, w, c) : négatif, gris, exposition, contraste, comme à l'écran.
 
+    Rend des codes de 16 bits : dans un canal sombre, un pas de code Adobe RGB 8 bits vaut jusqu'à 13 niveaux d'écran.
     Espace du profil du fichier ; contraste sur les codes sRGB. inverse : codes à lire à l'envers (le blanc
     vaut 0), la sortie est alors à l'endroit.
     """
@@ -145,6 +146,11 @@ def tonalite(image, reglages, inverse=False, assoc=False):
     gain = 2.0 ** reglages.exposition
     # un fil par appel : les bandes sont déjà calculées en parallèle
     return lambda bande: noyau.copier(bande, assoc, il, lum, gain, k, vers, retour, ol, fils=1)
+
+
+def profondeur(image, tons):
+    """Bits par canal de la copie ; tons : recalculés ou non (voir tonalite)."""
+    return 16 if tons else image.bits_tableau
 
 
 def _champs(image, source, pose, reglages):
@@ -243,10 +249,12 @@ def _compresser(b):
     return imagecodecs.zlib_encode(ecart, NIVEAU)
 
 
-def _ecrire(f, a, transformer, champs, icc, annule):
-    """Écrit la page, bandes compressées en parallèle ; rend la somme de contrôle de chaque bande."""
+def _ecrire(f, a, dtype, transformer, champs, icc, annule):
+    """Écrit la page, bandes compressées en parallèle ; rend la somme de contrôle de chaque bande.
+
+    dtype : type écrit, celui de `a` sauf si `transformer` en change."""
     h, w, c = a.shape
-    rangees = max(1, BANDE // (w * c * a.dtype.itemsize))
+    rangees = max(1, BANDE // (w * c * dtype.itemsize))
     sommes = []
 
     def bande(y):
@@ -275,11 +283,11 @@ def _ecrire(f, a, transformer, champs, icc, annule):
                 for tache in attente:
                     tache.cancel()
 
-    gros = h * w * c * a.dtype.itemsize > 3_900_000_000
+    gros = h * w * c * dtype.itemsize > 3_900_000_000
     flux = compressees()
     try:
         with tifffile.TiffWriter(f, bigtiff=gros, byteorder='<') as tif:
-            tif.write(flux, shape=(h, w, c) if c > 1 else (h, w), dtype=a.dtype, rowsperstrip=rangees,
+            tif.write(flux, shape=(h, w, c) if c > 1 else (h, w), dtype=dtype, rowsperstrip=rangees,
                       compression='adobe_deflate', predictor=True, iccprofile=icc, metadata=None,
                       software=False, **champs)
     finally:
@@ -446,7 +454,9 @@ def _verifier_place(dossier, forme, dtype):
 
 
 def _ecrire_tuiles(f, reserve, image, morceaux, transformer, champs, inverse, icc, annule, avancer):
-    """Écrit la pyramide (BigTIFF si besoin) ; rend les formes et les sommes de chaque page."""
+    """Écrit la pyramide (BigTIFF si besoin) ; rend les formes et les sommes de chaque page.
+
+    morceaux : forme et type écrits, blocs lus."""
     (h, w, c), dtype, blocs = morceaux
     formes = _niveaux(h, w)
     gros = sum(a * b for a, b in formes) * c * dtype.itemsize > 3_900_000_000
@@ -585,12 +595,13 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
             transformer = tonalite(image, reglages, inverse, assoc)
         dossier, nom = os.path.split(destination)
         if rapide:
-            morceaux = _morceaux(image, pose, annule)
-            _verifier_place(dossier, *morceaux[:2])
-            dtype = morceaux[1]
+            forme, dtype, blocs = _morceaux(image, pose, annule)
         else:
             a = poser(_pixels(image, annule), pose)
             dtype = a.dtype
+        dtype = dtype if transformer is None else np.dtype(np.uint16)
+        if rapide:
+            _verifier_place(dossier, forme, dtype)
         _intact(image)    # métadonnées et pixels viennent du même fichier
 
         chemin = os.path.join(dossier, PROVISOIRE.format(os.path.splitext(nom)[0][:60], secrets.token_hex(4)))
@@ -598,10 +609,10 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
             provisoire = chemin
             if rapide:
                 with tempfile.TemporaryFile(dir=dossier) as reserve:
-                    formes, sommes = _ecrire_tuiles(f, reserve, image, morceaux, transformer, champs,
+                    formes, sommes = _ecrire_tuiles(f, reserve, image, (forme, dtype, blocs), transformer, champs,
                                                     inverse, icc, annule, avancer)
             else:
-                formes, sommes = [a.shape], [_ecrire(f, a, transformer, champs, icc, annule)]
+                formes, sommes = [a.shape], [_ecrire(f, a, dtype, transformer, champs, icc, annule)]
             _sous_repertoires(f, source)
             f.flush()
             os.fsync(f.fileno())

@@ -184,7 +184,7 @@ Exec=$executer %f
 Icon=depoli
 Terminal=false
 Categories=Graphics;Viewer;
-MimeType=image/tiff;image/jpeg;image/png;image/heic;image/heif;
+MimeType=image/tiff;image/jpeg;image/png;image/heic;image/heif;image/bmp;
 StartupWMClass=depoli
 FIN
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$lanceur" || true; fi

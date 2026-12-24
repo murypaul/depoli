@@ -250,14 +250,12 @@ def test_tons_contre_la_reference(ecrire, espace, dtype):
     for k, r in enumerate(TONS):
         sortie = copie.enregistrer(image, source.parent / f'{k}.tif', reglages=rendu.Reglages(**r))
         lu, b = lire_tiff(sortie)
-        assert lu.dtype == dtype and b.valueof(34675) == fabrique.profil(espace)
+        assert lu.dtype == np.uint16 and b.valueof(34675) == fabrique.profil(espace)
         attendu = reference.copie(a, espace, maxi, **r)
-        if dtype == np.uint8:
-            assert np.abs(lu - attendu).max() <= 1, r
-        else:    # primaires de la référence contre balises arrondies du profil : écart jugé à l'affichage
-            ecart = np.abs(reference.vers_ecran(reference.lineaire(lu.astype(float), espace, maxi), espace, 'srgb')
-                           - reference.vers_ecran(reference.lineaire(attendu, espace, maxi), espace, 'srgb'))
-            assert ecart.max() <= 1, (r, ecart.max())
+        # primaires de la référence contre balises arrondies du profil : écart jugé à l'affichage
+        ecart = np.abs(reference.vers_ecran(reference.lineaire(lu.astype(float), espace, 65535), espace, 'srgb')
+                       - reference.vers_ecran(reference.lineaire(attendu, espace, 65535), espace, 'srgb'))
+        assert ecart.max() <= 1, (r, ecart.max())
 
 
 def test_negatif_srgb_exact_et_alpha_conserve(ecrire):
@@ -275,6 +273,7 @@ def test_gris_blanc_zero(ecrire, dtype):
     source = ecrire('a.tif', a, photometric='miniswhite')
     lu, b = lire_tiff(enregistrer(source, reglages=rendu.Reglages(exposition=1.0)))
     attendu = reference.copie(np.dstack([maxi - a] * 3), 'srgb', maxi, exposition=1.0)[..., 0]
+    assert lu.dtype == np.uint16
     assert b.valueof(262) == 1 and np.abs(lu - attendu).max() <= 1
 
 
@@ -291,23 +290,21 @@ def test_alpha_associe(ecrire):
 
 @pytest.mark.parametrize('espace,dtype', [('srgb', np.uint8), ('srgb', np.uint16), ('adobe', np.uint8),
                                           ('adobe', np.uint16), ('rec2020', np.uint16)])
-def test_contraste_ecart_avec_l_ecran(ecrire, espace, dtype):
-    """Copie affichée sans aide contre original affiché avec : 2 niveaux au plus sur un écran sRGB.
-
-    Adobe RGB 8 bits : canaux à 128 et plus seulement, le format ne pouvant pas tenir 2 niveaux dessous."""
+def test_e18_01_contraste_ecart_avec_l_ecran(ecrire, espace, dtype):
+    """Copie affichée sans aide contre original affiché avec : 2 niveaux au plus sur un écran sRGB, canaux sombres
+    d'un Adobe RGB 8 bits compris."""
     maxi = np.iinfo(dtype).max
     a = fabrique.hasard(256, 256, 3, dtype)
     a[:64] = (fabrique.hasard(64, 256, 1, dtype) // 8)    # ombres neutres
     source = ecrire('a.tif', a, icc_=fabrique.profil(espace))
     image = fichier.charger(source)
     vers = np.linalg.inv(reference.matrice('srgb')) @ reference.matrice(espace)
-    etroit = espace == 'adobe' and dtype == np.uint8
     pire = 0
     for k, r in enumerate([{'contraste': c} for c in (-100, -40, 40, 100)] + [{'contraste': 50, 'exposition': 1.0},
                                                                              {'contraste': 30, 'negatif': True}]):
         lu = lire_tiff(copie.enregistrer(image, source.parent / f'{k}.tif', reglages=rendu.Reglages(**r)))[0]
         ecran = reference.chaine(a, espace, 'srgb', maxi, **r)
-        relu = reference.rendu(lu, espace, 'srgb', maxi)
+        relu = reference.rendu(lu, espace, 'srgb', 65535)
         lin = reference.lineaire(a.astype(float), espace, maxi)
         if r.get('negatif'):
             lin = reference._srgb(1 - reference._srgb_inv(lin))
@@ -317,8 +314,6 @@ def test_contraste_ecart_avec_l_ecran(ecrire, espace, dtype):
         dans = ((s >= -1e-4) & (s <= 1 + 1e-4) & (lin <= 1 + 1e-4)).all(-1)
         assert dans.mean() > .2
         compare = np.repeat(dans[..., None], 3, -1)
-        if etroit:    # canal sombre en sRGB : un pas de code Adobe RGB 8 bits y vaut jusqu'à 13 niveaux
-            compare &= ecran >= 128
         pire = max(pire, np.abs(ecran - relu)[compare].max())
     print(f'contraste {espace} {dtype.__name__} : {pire:.0f} niveau(x)')
     assert pire <= 2
@@ -414,3 +409,25 @@ def test_resume():
     assert resume(copie.DROIT, r) == f'Contraste -10, négatif, {GRIS_}'
     assert resume(copie.DROIT, rendu.NEUTRE) == textes.SANS_MODIFICATION
     assert len(textes.ROTATIONS) == 7
+
+
+@pytest.mark.parametrize('rapide', [False, True])
+def test_e18_01_profondeur(ecrire, tmp_path, rapide):
+    """8 bits sans tons : le fichier tel quel ; tons recalculés : 16 bits, alpha gardé à sa valeur, dans les deux sortes
+    de copie et dans les niveaux de la pyramide."""
+    a = fabrique.hasard(700, 900, 4)
+    image = fichier.charger(ecrire('a.tif', a))
+    for nom, reglages, dtype in (('sans', None, np.uint8), ('avec', rendu.Reglages(negatif=True), np.uint16)):
+        sortie = copie.enregistrer(image, tmp_path / f'{nom}.tif', reglages=reglages, rapide=rapide)
+        assert copie.profondeur(image, reglages is not None) == np.iinfo(dtype).bits
+        with tifffile.TiffFile(sortie) as t:
+            pages = [t.pages.first, *(t.pages.first.pages or ())]
+            assert len(pages) == (2 if rapide else 1) and all(p.dtype == dtype for p in pages)
+            lu = pages[0].asarray()
+            reduit = pages[-1].asarray()
+        if reglages is None:
+            assert np.array_equal(lu, a)
+        else:
+            assert np.array_equal(lu[..., 3], a[..., 3].astype(int) * 257)
+            assert np.abs(lu[..., :3].astype(int) - (65535 - a[..., :3].astype(int) * 257)).max() <= 1
+            assert reduit[..., 3].mean() == pytest.approx(lu[..., 3].mean(), rel=.01)

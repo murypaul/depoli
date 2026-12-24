@@ -11,10 +11,11 @@ Les fichiers ouverts ne sont pas modifiés, sauf à la demande pour « Accélér
 - TIFF 8 et 16 bits, y compris BigTIFF. Pour un fichier plus grand que la mémoire, Dépoli peut écrire une copie en tuiles avec pyramide.
 - JPEG et PNG.
 - HEIC et HEIF, 8, 10 et 12 bits : image principale.
+- BMP, de 1 à 32 bits par pixel, palettes et RLE compris.
 - NEF : aperçu JPEG intégré.
 - RTI : PTM, HSH et Relight.
 
-Non gérés : CMJN, Lab, valeurs flottantes, 1 bit. Un message indique la cause.
+Non gérés : CMJN, Lab, valeurs flottantes, TIFF et PNG 1 bit. Un message indique la cause.
 
 ## Affichage
 
@@ -47,7 +48,7 @@ Zoom et position sont communs. Les réglages sont liés ou propres à chaque ima
 - Contraste local avec dosage, sur un voisinage de 65 pixels d'écran.
 - Couleurs décorrélées, mesurées sur la partie visible, en fausses couleurs.
 - Histogramme des valeurs du fichier et zones écrêtées.
-- Prise de vue, dans « Infos » : date, auteur, droits, appareil, objectif, réglages et logiciel, lus dans l'EXIF, le XMP et l'IPTC.
+- Prise de vue, dans « Infos » : date, auteur, droits, appareil, objectif, réglages et logiciel, lus dans l'EXIF, le XMP et l'IPTC. En comparaison, une colonne par image, différences signalées par « ≠ ». Un clic copie une valeur.
 
 ## RTI
 
@@ -59,7 +60,7 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 
 ## Copies
 
-- Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage.
+- Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage. Tons recalculés : écrite en 16 bits.
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.
 

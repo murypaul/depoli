@@ -131,10 +131,13 @@ def test_case_des_tons(ecrire, qtbot, fenetre):
     w.copies.ouvrir()
     d = w.copies.dialogue
     assert not d.c_rotation.isEnabled() and not d.c_rotation.isChecked() and not d.c_tons.isChecked()
+    assert d.format.text() == 'TIFF 8 bits, deflate'
     d.c_tons.setChecked(True)
+    assert d.format.text() == 'TIFF 16 bits, deflate'
     d.valider.click()
     finir(qtbot, w)
-    assert np.abs(lire_tiff(source.parent / 'a_copie.tif')[0].astype(int) - (255 - a.astype(int))).max() <= 1
+    lu = lire_tiff(source.parent / 'a_copie.tif')[0]
+    assert lu.dtype == np.uint16 and np.abs(lu.astype(int) - (255 - a.astype(int)) * 257).max() <= 1
 
 
 def test_entree_du_menu_et_cote_actif(ecrire, qtbot, fenetre):

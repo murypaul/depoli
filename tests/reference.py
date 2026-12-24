@@ -92,8 +92,8 @@ def _signe(f, x):
     return np.sign(x) * f(np.abs(x))
 
 
-def copie(codes, espace, maxi, exposition=0.0, contraste=0, negatif=False, gris=False):
-    """Codes (h, w, 3) du fichier vers codes attendus dans la copie."""
+def copie(codes, espace, maxi, sortie=65535, exposition=0.0, contraste=0, negatif=False, gris=False):
+    """Codes (h, w, 3) du fichier vers codes attendus dans la copie, de 0 à `sortie`."""
     lin = lineaire(codes.astype(np.float64), espace, maxi)
     if negatif:
         lin = _srgb(1 - _srgb_inv(lin))
@@ -106,4 +106,4 @@ def copie(codes, espace, maxi, exposition=0.0, contraste=0, negatif=False, gris=
         k = 1 + contraste / (40 if contraste >= 0 else 110)
         nouveau = np.clip(.5 + k * (code - .5), np.minimum(code, 0), np.maximum(code, 1))
         lin = np.clip(_signe(_srgb, nouveau) @ np.linalg.inv(vers).T, 0, 1)
-    return np.rint(ESPACES[espace]['courbe'][1](lin) * maxi)
+    return np.rint(ESPACES[espace]['courbe'][1](lin) * sortie)
