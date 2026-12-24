@@ -288,7 +288,8 @@ class Enregistrement(QObject):
             self.dialogue = Dialogue(self.fenetre, self._image(), DROIT, rendu.NEUTRE)
         else:
             image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
-            outils = self.vue.mode == DIFFERENCE or self.vue.aides[self.vue.actif].filtres != AUCUN
+            outils = (self.vue.mode == DIFFERENCE or self.vue.aides[self.vue.actif].filtres != AUCUN
+                      or self.vue.recalage(self.vue.actif) is not None)
             self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages, outils)
         self.dialogue.accepted.connect(self._lancer)
         self.dialogue.open()

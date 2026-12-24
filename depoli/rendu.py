@@ -138,10 +138,16 @@ def _codes(image, ecran, a, largeur, hauteur, fond, reglages, filtres, marquer=F
     return tampon, s, ax, etendue
 
 
-def a_demi(image, vite, cran, filtres):
+def _par_quarts(a):
+    """Vrai si l'application écran vers image `a` suit les axes : quarts de tour, sans rotation fine."""
+    return a[1] == 0 == a[3] or a[0] == 0 == a[4]
+
+
+def a_demi(image, vite, cran, filtres, a=None):
     """Vrai si ce rendu se fait à demi-définition. Jamais tant que les statistiques sont à mesurer, ni pour un
-    fichier lu par zones sans niveaux en mémoire : il faudrait en lire d'autres."""
-    return bool(vite) and cran > 1 and not filtres.a_mesurer and getattr(image, 'reductible', True)
+    fichier lu par zones sans niveaux en mémoire : il faudrait en lire d'autres. Ni sous une rotation fine `a`."""
+    return (bool(vite) and cran > 1 and not filtres.a_mesurer and getattr(image, 'reductible', True)
+            and (a is None or _par_quarts(a)))
 
 
 class _Demi:
@@ -178,7 +184,7 @@ def rendre(image, ecran, a, largeur, hauteur, fond, reglages=NEUTRE, marques=Non
     marques : peindre les zones écrêtées, si l'image les a. vite : l'image bouge, voir Charge.source. cran : ce que
     la machine demande d'alléger en plus pendant un mouvement (voir interface/finesse.py).
     """
-    demi = _Demi(image, a, largeur, hauteur) if a_demi(image, vite, cran, filtres) else None
+    demi = _Demi(image, a, largeur, hauteur) if a_demi(image, vite, cran, filtres, a) else None
     if demi and not demi.vide:
         petit = _rendre(image, ecran, demi.a, demi.largeur, demi.hauteur, fond, reglages, marques,
                         replace(filtres, echelle=2), vite, 2)
@@ -215,8 +221,11 @@ def differer(cotes, ecran, largeur, hauteur, fond, facteur, vite=False, cran=0):
 
     Ce sont les codes d'écran qui sont comparés ; la correction d'un profil d'écran à tables ne s'y applique pas."""
     demi = None
-    if all(a_demi(image, vite, cran, filtres) for image, _, _, filtres in cotes):
-        demi = _Demi(cotes[0][0], cotes[0][1], largeur, hauteur)    # tailles et places égales
+    if all(a_demi(image, vite, cran, filtres, a) for image, a, _, filtres in cotes):
+        # une seule fenêtre à agrandir : les deux images doivent y avoir les mêmes bords (tailles et places)
+        d, e = (_Demi(image, a, largeur, hauteur) for image, a, _, _ in cotes)
+        if (d.dx, d.dy, d.boite, d.cases) == (e.dx, e.dy, e.boite, e.cases):
+            demi = d
     if demi and not demi.vide:
         cotes = [(image, _Demi(image, a, largeur, hauteur).a, reglages, replace(filtres, echelle=2))
                  for image, a, reglages, filtres in cotes]

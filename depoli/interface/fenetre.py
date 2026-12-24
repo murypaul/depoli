@@ -244,6 +244,8 @@ class Fenetre(QWidget):
 
     def basculer_analyse(self):
         self.flottants.analyse_ouverte = not self.flottants.analyse_ouverte
+        if not self.flottants.analyse_ouverte:
+            self.vue.recaler(False)    # sans son panneau, l'outil prendrait les flèches sans le dire
         self._etat_outils()
 
     def basculer_infos(self):

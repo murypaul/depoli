@@ -108,8 +108,13 @@ INLINE void poser(const Vue *u, uint32_t *o, long x, float *v, const int alpha, 
     d[0] = t[i[0]]; d[1] = t[65536 + i[1]]; d[2] = t[131072 + i[2]]; d[3] = 1;
 }
 
+/* Vrai du 1:1 à l'agrandissement, rotation fine comprise : un pixel d'écran prend un pixel de l'image, sans
+   moyenne. */
+static int au_point(const double *a) { return hypot(a[0], a[3]) <= 1.0001 && hypot(a[1], a[4]) <= 1.0001; }
+
 /* Empreinte d'un pixel d'écran le long d'un axe de l'image, quand elle couvre trois cases au plus.
-   L'écran ne tourne que par quarts de tour : chaque axe de l'image dépend d'un seul axe de l'écran. */
+   Sous les quarts de tour seulement : chaque axe de l'image dépend alors d'un seul axe de l'écran. Sous une
+   rotation fine, ligne() prend pour empreinte la boîte englobante du pixel. */
 typedef struct {
     long i0;
     int n;              /* 0 : le centre du pixel est hors de l'image */
@@ -164,12 +169,13 @@ INLINE void ligne(const Source *s, const Vue *u, uint32_t *o, long y, long debut
     const int alpha = nc == 2 || nc == 4;
     const double ex = fabs(a[0]) + fabs(a[1]), ey = fabs(a[3]) + fabs(a[4]);
     const long W = s->W;
+    const int point = au_point(a);
     for (long x = debut; x < w; x++) {
         double X = a[0] * (x + .5) + a[1] * (y + .5) + a[2];
         double Y = a[3] * (x + .5) + a[4] * (y + .5) + a[5];
         float v[4];
         if (X < 0 || Y < 0 || X >= u->ew || Y >= u->eh) { poser(u, o, x, NULL, alpha, ton); continue; }
-        if (ex <= 1.0001 && ey <= 1.0001) {
+        if (point) {
             lit(s, (long)Y * W + (long)X, t16, nc, v);
         } else {
             double x0 = X - ex / 2, x1 = X + ex / 2, y0 = Y - ey / 2, y1 = Y + ey / 2;
@@ -229,11 +235,12 @@ void depoli_rendu(const void *px, int t16, int nc, int premul, long W, long H, c
     const Vue u = {a, ew, eh, m, ol, fond, fond_lin, neg, olc, kl, olf, olfc};
     /* Après un quart de tour, une ligne d'écran traverse les lignes de l'image : par pavés, les lignes de cache
        lues pour une ligne servent aux suivantes. */
-    const long pave = a[0] == 0 ? 64 : w;
+    const long pave = a[1] != 0 ? 64 : w;
     const int droit = a[0] != 0;
+    const int quarts = (a[1] == 0 && a[3] == 0) || (a[0] == 0 && a[4] == 0);
     const double ex = fabs(a[0]) + fabs(a[1]), ey = fabs(a[3]) + fabs(a[4]);
     Axe *t = NULL;    /* une entrée par colonne d'écran, puis par ligne d'écran */
-    if ((ex > 1.0001 || ey > 1.0001) && ex <= 2.0001 && ey <= 2.0001 && (t = malloc((w + h) * sizeof *t))) {
+    if (quarts && (ex > 1.0001 || ey > 1.0001) && ex <= 2.0001 && ey <= 2.0001 && (t = malloc((w + h) * sizeof *t))) {
         axes(t, w, droit ? a[0] : a[3], droit ? a[2] : a[5], droit ? ew : eh);
         axes(t + w, h, droit ? a[4] : a[1], droit ? a[5] : a[2], droit ? eh : ew);
     }
@@ -289,12 +296,47 @@ static void bornes(long n, double pas, double origine, double etendue, long cell
     }
 }
 
+/* Les marques sous une rotation fine : les deux axes de l'écran se mêlent, chaque pixel prend le maximum des cases
+   de sa boîte englobante. Même condition « dans l'image » que ligne(). */
+static __attribute__((noinline)) void marquer_tourne(const uint8_t *marques, long W, long H, uint32_t *d, long w,
+                                                     long h, const double *a, double ew, double eh,
+                                                     const uint32_t *couleurs, int fils)
+{
+    const double ex = fabs(a[0]) + fabs(a[1]), ey = fabs(a[3]) + fabs(a[4]);
+    const int point = au_point(a);
+#pragma omp parallel for schedule(dynamic, 16) num_threads(fils)
+    for (long y = 0; y < h; y++)
+        for (long x = 0; x < w; x++) {
+            const double X = a[0] * (x + .5) + a[1] * (y + .5) + a[2];
+            const double Y = a[3] * (x + .5) + a[4] * (y + .5) + a[5];
+            if (X < 0 || Y < 0 || X >= ew || Y >= eh) continue;
+            long i0 = (long)X, j0 = (long)Y, i1 = i0 + 1, j1 = j0 + 1;
+            if (!point) {
+                i0 = (long)(X - ex / 2 > 0 ? X - ex / 2 : 0);
+                j0 = (long)(Y - ey / 2 > 0 ? Y - ey / 2 : 0);
+                i1 = (long)ceil(X + ex / 2 < ew ? X + ex / 2 : ew);
+                j1 = (long)ceil(Y + ey / 2 < eh ? Y + ey / 2 : eh);
+            }
+            if (i1 > W) i1 = W;
+            if (j1 > H) j1 = H;
+            uint8_t m = 0;
+            for (long j = j0; j < j1; j++)
+                for (long i = i0; i < i1; i++)
+                    m = marques[j * W + i] > m ? marques[j * W + i] : m;
+            if (m) d[y * w + x] = couleurs[m - 1];
+        }
+}
+
 /* Peint les marques sur une fenêtre rendue : maximum de toutes les cases que touche le pixel d'écran.
    Même passage écran -> image que depoli_rendu ; couleurs[0] pour la marque 1, couleurs[1] pour la marque 2.
-   a est diagonale ou antidiagonale (quarts de tour) : les deux axes sont indépendants. */
+   Quand a est diagonale ou antidiagonale (quarts de tour), les deux axes sont indépendants. */
 void depoli_marquer(const uint8_t *marques, long W, long H, uint32_t *d, long w, long h, const double *a,
                     double ew, double eh, const uint32_t *couleurs, int fils)
 {
+    if (!((a[1] == 0 && a[3] == 0) || (a[0] == 0 && a[4] == 0))) {
+        marquer_tourne(marques, W, H, d, w, h, a, ew, eh, couleurs, fils);
+        return;
+    }
     const int droit = a[0] != 0;    /* x à l'écran suit les colonnes de l'image */
     long *t = malloc(2 * (w + h) * sizeof *t);
     if (!t) return;

@@ -10,7 +10,12 @@ Les traits de la règle et les étalonnages sont rangés par image, en mémoire 
 
 La position commune est le décalage du centre affiché depuis le milieu de l'image, dans le sens de l'écran, en
 parts de sa largeur et de sa hauteur telles que les tourne `_pose_commune` : la pose que les deux côtés ont
-suivie ensemble. Tourner un seul côté ne la change donc pas."""
+suivie ensemble. Tourner un seul côté ne la change donc pas.
+
+Recalage : en comparaison, l'image d'un côté peut être décalée de (dx, dy) pixels et tournée autour de son centre,
+avant la pose. Le repère tourné (origine, centre, point_vue, dims) reste celui de l'image non recalée ; seul le
+passage entre l'image et ce repère change (vers_vue, _affine). Une paire calée (outil actif ou recalage non nul)
+est liée au pixel : la position commune se mesure sur la taille du côté 0."""
 import math
 from dataclasses import dataclass, replace
 
@@ -40,6 +45,8 @@ COTE_LOUPE = 321                      # pixels physiques, impair : un pixel au c
 COUPE_MINI = .02
 TRAIT = '#464646'    # entre les deux vues côte à côte
 FACE = (0.0, 0.0)    # lumière de face
+SANS_RECALAGE = (0.0, 0.0, 0)    # dx, dy en pixels de l'image ; angle en centièmes de degré : entier, sans dérive
+ANGLE_MAXI = 4500
 REPOS = 120          # ms sans changement avant de refaire le calcul exact après un rendu approché
 
 
@@ -63,6 +70,13 @@ class Aides:
     def sans_reglage(self):
         """La grille et les zones écrêtées restent."""
         return Aides(ecretage=self.ecretage, grille=self.grille, colonnes=self.colonnes, rangees=self.rangees)
+
+
+def _tourne(x, y, angle):
+    """(x, y) tourné de `angle` centièmes de degré, dans le sens horaire de l'écran."""
+    t = math.radians(angle / 100)
+    c, s = math.cos(t), math.sin(t)
+    return c * x - s * y, s * x + c * y
 
 
 def _du_cote_actif(champ):
@@ -107,6 +121,8 @@ class Vue(QWidget):
         self._mesures = []
         self.traits, self.etalons = {}, {}    # par image : les deux points de la règle ; mm par pixel
         self.facteur = 8                      # amplification de la différence
+        self.recalages = {}                   # par paire d'images : le recalage brut de chaque côté
+        self.recalant = False                 # outil « Recaler » actif
         self._avant = COTE                    # disposition à retrouver après la bascule ou la différence
         self.loupe = False
         self.cote_pipette = 5
@@ -245,6 +261,116 @@ class Vue(QWidget):
             return self.actif
         return int(bool(self.mode) and self.pixel_ecran(pos)[1 if self.couche else 0] >= self.coupe())
 
+    # recalage
+    def _paire(self):
+        if not self.mode or None in self.images:
+            return None
+        return self._cle_image(0), self._cle_image(1)
+
+    def _brut(self, k):
+        return self.recalages.get(self._paire(), (SANS_RECALAGE,) * 2)[k]
+
+    def recalage(self, k):
+        """(dx, dy, angle) employé et affiché pour le côté `k`, ou None. Sans rotation, le décalage est entier."""
+        dx, dy, angle = self._brut(k)
+        if not angle:
+            dx, dy = math.floor(dx + .5), math.floor(dy + .5)
+        return (dx, dy, angle) if dx or dy or angle else None
+
+    @property
+    def cale(self):
+        """Les deux côtés sont liés au pixel."""
+        return self._paire() is not None and (self.recalant or any(self.recalage(k) for k in (0, 1)))
+
+    def _sans_sauter(self, action, zoom=True):
+        """Une action qui cale ou décale la paire : le côté actif garde sa place, et son zoom si `zoom`."""
+        k, image = self.actif, self.image
+        if image is None:
+            action()
+            return
+        avant, z, (cx, cy) = self.cale, self.zoom(k), self.centre(k)
+        action()
+        if self.cale == avant or self.images[k] is not image:
+            return
+        if zoom and self.ajuste and self.zoom(k) != z:
+            self.ajuste, self._zoom = False, z
+        if not self.ajuste:
+            self._poser_centre(cx, cy, k)
+
+    def recaler(self, actif):
+        """Ouvre ou ferme l'outil ; le recalage reste."""
+        if actif == self.recalant or actif and not self.mode:
+            return
+        self._sans_sauter(lambda: setattr(self, 'recalant', actif))
+        self._curseur()
+        self.actualiser()
+
+    def _ecrire_recalage(self, k, dx, dy, angle):
+        paire = self._paire()
+        w, h = self.images[k].largeur, self.images[k].hauteur
+        cotes = list(self.recalages.get(paire, (SANS_RECALAGE,) * 2))
+        cotes[k] = min(max(dx, -w), w), min(max(dy, -h), h), angle
+        self._sans_sauter(lambda: self.recalages.__setitem__(paire, tuple(cotes)))
+        self.actualiser()
+
+    def _effacer_recalage(self, cotes):
+        paire = self._paire()
+        if paire not in self.recalages:
+            return
+        reste = tuple(SANS_RECALAGE if k in cotes else r for k, r in enumerate(self.recalages[paire]))
+        self._sans_sauter(lambda: self.recalages.__setitem__(paire, reste))
+
+    def annuler_recalage(self):
+        self._effacer_recalage((0, 1))
+        self.actualiser()
+
+    def decaler(self, x, y, entier=False):
+        """Déplace la seule image du côté actif de (x, y) de ses pixels, dans le sens de l'écran. entier : depuis le
+        décalage affiché (flèches) ; sinon depuis la valeur brute, que le glisser accumule."""
+        if self._paire() is None:
+            return
+        k = self.actif
+        dx, dy, angle = (self.recalage(k) or SANS_RECALAGE) if entier else self._brut(k)
+        u, v = appliquer(transposee(self.aides[k].pose), x, y)
+        self._ecrire_recalage(k, dx + u, dy + v, angle)
+
+    def pivoter(self, pas):
+        """Tourne l'image du côté actif de `pas` centièmes de degré : le point au centre de la vue y reste."""
+        if self._paire() is None:
+            return
+        k = self.actif
+        dx, dy, angle = self.recalage(k) or SANS_RECALAGE
+        nouveau = min(max(angle + pas, -ANGLE_MAXI), ANGLE_MAXI)
+        (cx, cy), (w, h) = self.centre(k), self.dims(k)
+        x, y = appliquer(transposee(self.aides[k].pose), cx - w / 2, cy - h / 2)
+        u, v = _tourne(x - dx, y - dy, nouveau - angle)
+        self._ecrire_recalage(k, x - u, y - v, nouveau)
+
+    def _recale(self, k, u, v):
+        """Point du repère tourné, de l'image non recalée vers l'image recalée."""
+        r = self.recalage(k)
+        if r is None:
+            return u, v
+        (w, h), pose = self.dims(k), self.aides[k].pose
+        x, y = _tourne(*appliquer(transposee(pose), u - w / 2, v - h / 2), r[2])
+        x, y = appliquer(pose, x + r[0], y + r[1])
+        return x + w / 2, y + h / 2
+
+    def _derecale(self, k, u, v):
+        """L'inverse de _recale."""
+        r = self.recalage(k)
+        if r is None:
+            return u, v
+        (w, h), pose = self.dims(k), self.aides[k].pose
+        x, y = appliquer(transposee(pose), u - w / 2, v - h / 2)
+        x, y = appliquer(pose, *_tourne(x - r[0], y - r[1], -r[2]))
+        return x + w / 2, y + h / 2
+
+    def _coins(self, k):
+        """Les quatre coins de l'image recalée, dans le repère tourné."""
+        w, h = self.dims(k)
+        return [self._recale(k, u, v) for u, v in ((0, 0), (w, 0), (0, h), (w, h))]
+
     def dims(self, k=None):
         """Taille de l'image telle qu'affichée, quarts de tour compris."""
         k = self.ref if k is None else k
@@ -256,6 +382,9 @@ class Vue(QWidget):
 
     def zoom_ajuste(self, k=None):
         k = self.ref if k is None else k
+        return min(self._zoom_entier(c) for c in ((0, 1) if self.cale else (k,)))
+
+    def _zoom_entier(self, k):
         return zoom_entier(*self.dims(k), self.volet(k)[1], self.taille()[1], MARGE * self.devicePixelRatioF())
 
     def cible(self, pose):
@@ -270,13 +399,21 @@ class Vue(QWidget):
         return self.zoom_ajuste(k) if self.ajuste else self._zoom
 
     def centre(self, k=None):
-        """Centre dans le repère tourné de l'image du côté `k` : même position relative des deux côtés."""
+        """Centre dans le repère tourné de l'image du côté `k` : même position relative des deux côtés ; calés,
+        même écart en pixels."""
         k = self.ref if k is None else k
-        w, h = self.dims(k)
+        (w, h), (ex, ey) = self.dims(k), self._appoint(k)
         if self.ajuste:
-            return w / 2, h / 2
-        W, H = self._tournee(k, self._pose_commune)
-        return w / 2 + self._fx * W, h / 2 + self._fy * H
+            return w / 2 + ex, h / 2 + ey
+        W, H = self._tournee(0 if self.cale else k, self._pose_commune)
+        return w / 2 + ex + self._fx * W, h / 2 + ey + self._fy * H
+
+    def _appoint(self, k):
+        """Calés, de tailles différentes : les centres coïncident à un demi-pixel près, pour que l'écart entre les
+        deux grilles de pixels soit entier et reste le même pendant le défilement."""
+        if not self.cale:
+            return 0, 0
+        return tuple((a - b) // 2 - (a - b) / 2 for a, b in zip(self.dims(k), self.dims(0), strict=True))
 
     def origine(self, k=None):
         """Pixel physique entier où tombe le coin haut gauche de l'image."""
@@ -297,7 +434,19 @@ class Vue(QWidget):
         p, q, r, s = self.aides[k].pose
         tx = image.largeur if p + r < 0 else 0
         ty = image.hauteur if q + s < 0 else 0
-        return [p * i, r * i, tx - (p * ox + r * oy) * i, q * i, s * i, ty - (q * ox + s * oy) * i]
+        a = [p * i, r * i, tx - (p * ox + r * oy) * i, q * i, s * i, ty - (q * ox + s * oy) * i]
+        recalage = self.recalage(k)
+        if recalage is None:
+            return a
+        dx, dy, angle = recalage
+        if not angle:
+            a[2] -= dx
+            a[5] -= dy
+            return a
+        cx, cy = image.largeur / 2, image.hauteur / 2
+        (a0, a3), (a1, a4) = _tourne(a[0], a[3], -angle), _tourne(a[1], a[4], -angle)
+        x, y = _tourne(a[2] - cx - dx, a[5] - cy - dy, -angle)
+        return [a0, a1, cx + x, a3, a4, cy + y]
 
     def pixel_ecran(self, pos):
         """Pixel du tampon sous la position `pos` (pixels logiques de la vue)."""
@@ -326,7 +475,7 @@ class Vue(QWidget):
         k = self.ref if k is None else k
         u, v = appliquer(self.aides[k].pose, X - self.images[k].largeur / 2, Y - self.images[k].hauteur / 2)
         w, h = self.dims(k)
-        return u + w / 2, v + h / 2
+        return self._recale(k, u + w / 2, v + h / 2)
 
     def pixel_sous(self, pos):
         """(i, j) affiché sous le pointeur, ou None."""
@@ -342,20 +491,30 @@ class Vue(QWidget):
     def montrer(self, image, k=None):
         """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         k = self.actif if k is None else k
-        self.images[k], self.messages[k], self.hors[k] = image, '', None
+        self._remplacer(k, image, '', None)
         if isinstance(image, zones.ImageZones):
             image.lecteur = self.lecteur
         self.actualiser()
 
     def vider(self, message='', k=None, hors=None):
         k = self.actif if k is None else k
-        self.images[k], self.messages[k], self.hors[k] = None, message, hors
+        self._remplacer(k, None, message, hors)
         self.actualiser()
+
+    def _remplacer(self, k, image, message, hors):
+        def poser():
+            self.images[k], self.messages[k], self.hors[k] = image, message, hors
+        # l'autre côté change : une paire qui se cale ou se décale ne déplace pas le côté actif
+        if k == self.actif:
+            poser()
+        else:
+            self._sans_sauter(poser, zoom=False)
 
     def comparer(self, mode=COTE):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
-        self._avant = COTE
+        self._avant, self.recalant = COTE, False
+        self._curseur()
         self.images[1], self.messages[1], self.hors[1] = None, '', None
         self.aides[1], self.lie = self.aides[0], True
         self.actualiser()
@@ -363,9 +522,16 @@ class Vue(QWidget):
     def seul(self):
         """Ferme la comparaison : l'image du côté actif reste, avec ses réglages, là où elle est."""
         k = self.actif
-        if not self.ajuste and self.images[k] is not None:
-            (cx, cy), (w, h) = self.centre(k), self.dims(k)
-            self._fx, self._fy = cx / w - .5, cy / h - .5
+        if self.images[k] is not None:
+            z, (cx, cy), (w, h) = self.zoom(k), self.centre(k), self.dims(k)
+            # sans son recalage, au même zoom, le point au centre de la vue y reste
+            if self.recalage(k) or self.ajuste and self.cale and z != self._zoom_entier(k):
+                self.ajuste, self._zoom = False, z
+                cx, cy = self._derecale(k, cx, cy)
+            if not self.ajuste:
+                self._fx, self._fy = cx / w - .5, cy / h - .5
+        self.recalant = False
+        self._curseur()
         self._pose_commune = self.aides[k].pose
         self.aides, self.lie = [self.aides[k]] * 2, True
         self.images, self.messages = [self.images[k], None], [self.messages[k], '']
@@ -405,7 +571,7 @@ class Vue(QWidget):
         if self.mode != DIFFERENCE or None in self.images:
             return ''
         (w, h), (W, H) = self.dims(0), self.dims(1)
-        return '' if (w, h) == (W, H) else textes.DIFF_TAILLES.format(w, h, W, H)
+        return '' if (w, h) == (W, H) or self.cale else textes.DIFF_TAILLES.format(w, h, W, H)
 
     def coucher(self, horizontal):
         """Rideau : ligne horizontale ou verticale, à la même place relative."""
@@ -435,12 +601,17 @@ class Vue(QWidget):
     def _placer(self, zoom, cx, cy, k=None):
         """(cx, cy) : centre dans les pixels du côté `k`."""
         k = self.ref if k is None else k
-        (w, h), (W, H) = self.dims(k), self._tournee(k, self._pose_commune)
+        (w, h), coins = self.dims(k), self._coins(k)
+        xs, ys = zip((0.0, 0.0), (float(w), float(h)), *coins, strict=True)    # ce qu'un recalage sort du cadre
         self.ajuste = False
         self._zoom = 1.0 if abs(zoom - 1) < 1e-9 else zoom
-        self._fx = (min(max(cx, 0.0), float(w)) - w / 2) / W
-        self._fy = (min(max(cy, 0.0), float(h)) - h / 2) / H
+        self._poser_centre(min(max(cx, min(xs)), max(xs)), min(max(cy, min(ys)), max(ys)), k)
         self.actualiser()
+
+    def _poser_centre(self, cx, cy, k):
+        (w, h), (ex, ey) = self.dims(k), self._appoint(k)
+        W, H = self._tournee(0 if self.cale else k, self._pose_commune)
+        self._fx, self._fy = (cx - w / 2 - ex) / W, (cy - h / 2 - ey) / H
 
     def un_pour_un(self, pos=None):
         """1:1 ; le pixel visé, s'il y en a un, passe au centre de sa vue."""
@@ -490,8 +661,8 @@ class Vue(QWidget):
     def _modifie_en(self, k):
         a = self.aides[k]
         f = a.filtres
-        return (a.pose != DROIT or a.reglages != rendu.NEUTRE or f.local > 0 or f.canal is not None
-                or f.couleurs is not None and f.couleurs.matrice is not None
+        return (self.recalage(k) is not None or a.pose != DROIT or a.reglages != rendu.NEUTRE or f.local > 0
+                or f.canal is not None or f.couleurs is not None and f.couleurs.matrice is not None
                 or isinstance(self.images[k], rti.Rti) and (a.lumiere != FACE or a.rendu_rti != rti.NATUREL))
 
     @property
@@ -528,6 +699,7 @@ class Vue(QWidget):
         self.actualiser()
 
     def retablir(self):
+        self._effacer_recalage(self.vises())
         for c in self.vises():
             if self.images[c] is not None:
                 self.traits.pop(self._cle_image(c), None)
@@ -635,7 +807,11 @@ class Vue(QWidget):
         # ce que la fenêtre montre reste dit par `etat` : la loupe le rend ensuite
         avant = [getattr(i, 'etat', None) for i in self.images]
         if self.mode == DIFFERENCE:
-            tampon = self._differer(COTE_LOUPE, COTE_LOUPE, lambda c: self._affine(c, 1.0, ox, oy))[0]
+            cx, cy = self.centre(k)
+            def autour(c):    # calés et de tailles différentes, chaque côté a son repère
+                x, y = self.centre(c)
+                return self._affine(c, 1.0, ox - math.floor(x - cx + .5), oy - math.floor(y - cy + .5))
+            tampon = self._differer(COTE_LOUPE, COTE_LOUPE, autour)[0]
         else:
             a = self.aides[k]
             tampon = rendu.rendre(self.montree(k), self.ecran, self._affine(k, 1.0, ox, oy), COTE_LOUPE, COTE_LOUPE,
@@ -653,7 +829,7 @@ class Vue(QWidget):
         cotes = [(image, affine(c), self.aides[c].reglages, self.aides[c].filtres)
                  for image, c in zip(images, (self.actif, 1 - self.actif), strict=True)]
         tampon = rendu.differer(cotes, self.ecran, largeur, hauteur, self.fond, self.facteur, vite, cran)
-        return tampon, any(getattr(i, 'approche', False) or rendu.a_demi(i, vite, cran, c[3])
+        return tampon, any(getattr(i, 'approche', False) or rendu.a_demi(i, vite, cran, c[3], c[1])
                            for i, c in zip(images, cotes, strict=True))
 
     def ecreter(self, actif):
@@ -762,7 +938,7 @@ class Vue(QWidget):
         """Ce qui, hors zoom, place et valeurs des réglages, fait la durée d'un rendu du côté `k`."""
         image, a = self.images[k], self.aides[k]
         return (type(image), image.largeur, image.hauteur, a.reglages != rendu.NEUTRE, a.ecretage,
-                bool(a.filtres.local), a.filtres.couleurs is not None, a.rendu_rti)
+                bool(a.filtres.local), a.filtres.couleurs is not None, a.rendu_rti, bool(self._brut(k)[2]))
 
     def _calculer(self, vite, cran=0):
         """(tampons des côtés, vrai si l'un est approché)."""
@@ -777,7 +953,7 @@ class Vue(QWidget):
             elif image is not None:
                 tampons[k] = rendu.rendre(image, self.ecran, self.affine(k), s1 - s0, r1 - r0, self.fond,
                                           a.reglages, a.ecretage, a.filtres, vite, cran)
-                approche |= rendu.a_demi(image, vite, cran, a.filtres)
+                approche |= rendu.a_demi(image, vite, cran, a.filtres, self.affine(k))
             approche |= getattr(image, 'approche', False)
         return tampons, approche
 
@@ -823,7 +999,10 @@ class Vue(QWidget):
             (_, _, s0, s1), (r0, r1) = self.volet(k), self.bande(k)
             zone = QRectF(s0, r0, s1 - s0, r1 - r0)
             if self.aides[k].grille:
-                dessin.grille(p, *self.lignes_grille(k), zone, d, frac)
+                if (self.recalage(k) or SANS_RECALAGE)[2]:
+                    dessin.grille_tournee(p, self.traits_grille(k), zone, d, frac)
+                else:
+                    dessin.grille(p, *self.lignes_grille(k), zone, d, frac)
             self._dessiner_pipette(p, k, zone, frac)
             depasse.append(self._dessiner_regle(p, k, zone, frac))
         depasse.append(self._dessiner_loupe(p, frac))
@@ -834,8 +1013,8 @@ class Vue(QWidget):
         if visee is None or visee[0] != k:
             return
         x0, y0, x1, y1 = self.zone_visee(*visee)
-        (a, b), (c, e) = self._place((x0, y0), k), self._place((x1, y1), k)
-        rectangle = QRectF(QPointF(min(a, c), min(b, e)), QPointF(max(a, c), max(b, e)))
+        xs, ys = zip(*(self._place((x, y), k) for x in (x0, x1) for y in (y0, y1)), strict=True)
+        rectangle = QRectF(QPointF(min(xs), min(ys)), QPointF(max(xs), max(ys)))
         dessin.zone(p, rectangle, zone, self.devicePixelRatioF(), frac)
 
     def _dessiner_regle(self, p, k, zone, frac):
@@ -909,6 +1088,11 @@ class Vue(QWidget):
             (_, _, s0, s1), (r0, r1) = self.volet(k), self.bande(k)
             # pixels dont le centre tombe dans l'image, comme le noyau
             dedans = QRect(ox, oy, math.ceil(w * z - .5), math.ceil(h * z - .5))
+            if self.recalage(k):    # la boîte englobante de l'image recalée
+                xs, ys = zip(*self._coins(k), strict=True)
+                x0, y0 = math.ceil(ox + z * min(xs) - .5), math.ceil(oy + z * min(ys) - .5)
+                x1, y1 = math.ceil(ox + z * max(xs) - .5), math.ceil(oy + z * max(ys) - .5)
+                dedans = QRect(x0, y0, x1 - x0, y1 - y0)
             cadre |= dedans & QRect(s0, r0, s1 - s0, r1 - r0)
         for r in depasse:
             cadre |= r.toAlignedRect()
@@ -992,10 +1176,23 @@ class Vue(QWidget):
         """Abscisses et ordonnées des traits, en pixels physiques du tampon ; bords compris."""
         k = self.ref if k is None else k
         (ox, oy), z, (w, h), a = self.origine(k), self.zoom(k), self.dims(k), self.aides[k]
+        if self.recalage(k):    # sans rotation : la grille suit le décalage
+            x, y = self._recale(k, 0, 0)
+            ox, oy = ox + z * x, oy + z * y
         def places(o, taille, n):
             return [min(math.floor(o + z * taille * i / n), math.floor(o + z * taille + .5) - 1)
                     for i in range(n + 1)]
         return places(ox, w, a.colonnes), places(oy, h, a.rangees)
+
+    def traits_grille(self, k):
+        """Image tournée par le recalage : les traits en segments ((x, y), (x, y)) du tampon."""
+        (ox, oy), z, (w, h), a = self.origine(k), self.zoom(k), self.dims(k), self.aides[k]
+        traits = [((w * i / a.colonnes, 0), (w * i / a.colonnes, h)) for i in range(a.colonnes + 1)]
+        traits += [((0, h * i / a.rangees), (w, h * i / a.rangees)) for i in range(a.rangees + 1)]
+        def place(point):
+            u, v = self._recale(k, *point)
+            return ox + z * u, oy + z * v
+        return [(place(a), place(b)) for a, b in traits]
 
     # souris
     def mousePressEvent(self, e):
@@ -1019,16 +1216,23 @@ class Vue(QWidget):
         if self._appui is not None and self.ref is not None:
             if not self._glisse and (e.position() - self._appui).manhattanLength() >= SEUIL_GLISSER:
                 self._glisse = True
-                self.setCursor(Qt.ClosedHandCursor)
+                self.setCursor(Qt.SizeAllCursor if self.recalant else Qt.ClosedHandCursor)
             if self._glisse:
                 delta = (e.position() - self._dernier) * self.devicePixelRatioF()
                 self._dernier = e.position()
-                self.deplacer(delta.x(), delta.y())
+                if self.recalant and self._paire() is not None:
+                    z = self.zoom(self.actif)
+                    self.decaler(delta.x() / z, delta.y() / z)
+                else:
+                    self.deplacer(delta.x(), delta.y())
                 return
         if self.loupe or len(self.points(self.cote_sous(e.position()))) == 1:
             self.update()
         self._suivre()
         self._signaler()
+
+    def _curseur(self):
+        self.setCursor(Qt.SizeAllCursor if self.recalant else Qt.OpenHandCursor)
 
     def _viser(self, pos):
         """Ctrl + glisser : la vue sert de disque, centré sur elle."""
@@ -1046,7 +1250,7 @@ class Vue(QWidget):
         if e.button() != Qt.LeftButton or self._appui is None:
             return
         self._appui = None
-        self.setCursor(Qt.OpenHandCursor)
+        self._curseur()
         if not self._glisse:
             self.pointeur = e.position()
             k = self.cote_sous(e.position())

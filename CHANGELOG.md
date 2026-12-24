@@ -7,6 +7,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Ajouté
 
 - « Infos » : prise de vue (date, auteur, droits, appareil, objectif, focale, vitesse, ouverture, ISO, logiciel), lue dans l'EXIF, le XMP et l'IPTC.
+- « Recaler », en comparaison : décalage au pixel et rotation fine d'une image sur l'autre, dimensions différentes comprises.
 - « Accélérer des fichiers du dossier… » : plusieurs TIFF choisis dans une liste, traités l'un après l'autre avec les mêmes contrôles. Un échec laisse le fichier d'origine et passe au suivant.
 - « Infos » en comparaison : une colonne par image, lignes différentes signalées par « ≠ ».
 - « Infos » : un clic sur une valeur la copie.
@@ -15,6 +16,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Modifié
 
 - Copie aux tons recalculés : toujours en 16 bits. Depuis un Adobe RGB 8 bits, un canal sombre pouvait s'écarter de l'affichage de 10 niveaux.
+
+### Corrigé
+
+- Copie « Ouverture rapide » d'une image pivotée ou retournée, sans réglage de tons : les niveaux réduits de la pyramide étaient faux, ou la copie s'interrompait. La pleine définition était juste. Les copies de ce type faites avec la 1.0.0 ou la 1.1.0 sont à refaire.
 - Fenêtre de mise à jour : notes de version mises en forme.
 
 ## [1.1.0] - 2026-12-24

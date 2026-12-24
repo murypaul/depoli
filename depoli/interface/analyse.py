@@ -7,6 +7,8 @@ from depoli.interface.vue import BASCULE, DIFFERENCE
 from depoli.interface.widgets import Curseur, Valeur, bouton, discret, groupe
 from depoli.lecture import rti
 
+PIVOTS = (-10, -1, 1, 10)    # centièmes de degré
+
 
 def mentions_analyse(vue):
     """Ce qui est à dire tant que les outils d'analyse changent les couleurs affichées."""
@@ -24,7 +26,11 @@ def mentions_analyse(vue):
             mentions.append(textes.MENTION_LOCAL)
     if vue.mode == DIFFERENCE and not vue.refus_difference():
         mentions.append(textes.MENTION_DIFFERENCE.format(vue.facteur))
-    if vue.mode == BASCULE and None not in vue.images and vue.dims(0) != vue.dims(1):
+    recalages = [r for r in map(vue.recalage, (0, 1)) if r]
+    if recalages:
+        tourne = any(angle for _, _, angle in recalages)
+        mentions.append(textes.MENTION_REECHANTILLONNEES if tourne else textes.MENTION_RECALEES)
+    if vue.mode == BASCULE and None not in vue.images and vue.dims(0) != vue.dims(1) and not vue.cale:
         mentions.append(textes.TAILLES_DIFFERENTES)
     return list(dict.fromkeys(mentions))
 
@@ -94,6 +100,16 @@ class Panneau(QWidget):
         self.v_facteur = QLabel()
         self.amplification = groupe(self.b_moins, self.v_facteur, self.b_plus)
         self.comparaison = groupe(self.b_bascule, self.b_difference)
+        self.b_recaler = bouton(textes.RECALER, lambda: vue.recaler(self.b_recaler.isChecked()), coche=True)
+        self.decalage = QLabel()
+        self.b_pivots = []
+        for pas, texte, nom in zip(PIVOTS, textes.PIVOTS, textes.PIVOTS_NOMS, strict=True):
+            b = bouton(texte, lambda p=pas: vue.pivoter(p), nom='pas_a_pas', accessible=nom)
+            b.setAutoRepeat(True)
+            self.b_pivots.append(b)
+        self.pivots = groupe(*self.b_pivots)
+        self.consigne_recalage = discret(textes.RECALER_CONSIGNE)
+        self.b_annuler = bouton(textes.RECALAGE_ANNULER, vue.annuler_recalage, nom='plein_texte')
         self.b_pipette = bouton(textes.PIPETTE, lambda: vue.pipeter(self.b_pipette.isChecked()), coche=True)
         self.b_petite = bouton('-', lambda: vue.tailler(-1), nom='pas_a_pas', accessible=textes.ZONE_PETITE)
         self.b_grande = bouton('+', lambda: vue.tailler(1), nom='pas_a_pas', accessible=textes.ZONE_GRANDE)
@@ -112,7 +128,8 @@ class Panneau(QWidget):
                   groupe(discret(textes.CONTRASTE_LOCAL), self.local, self.v_local, ecart=6),
                   groupe(*self.b_canaux), self.b_regle, self.saisie, self.etalonne, discret(textes.LOUPE),
                   groupe(self.b_pipette, self.taille_zone), self.releve, self.consigne, self.b_copier,
-                  self.comparaison, self.amplification):
+                  self.comparaison, self.amplification, self.b_recaler, self.decalage, self.pivots,
+                  self.consigne_recalage, self.b_annuler):
             boite.addWidget(w)
         boite.setAlignment(Qt.AlignTop)
         self.hide()
@@ -153,10 +170,23 @@ class Panneau(QWidget):
         self.b_difference.setChecked(v.mode == DIFFERENCE)
         self.amplification.setVisible(v.mode == DIFFERENCE)
         self.v_facteur.setText(textes.FACTEUR.format(v.facteur))
+        self._montrer_recalage()
         self.b_pipette.setChecked(a.pipette)
         self.taille_zone.setVisible(a.pipette)
         self.v_cote.setText(textes.ZONE_PX.format(v.cote_pipette, v.cote_pipette))
         self.sonder()
+
+    def _montrer_recalage(self):
+        v = self.vue
+        paire = bool(v.mode) and None not in v.images
+        self.b_recaler.setVisible(bool(v.mode))
+        self.b_recaler.setEnabled(paire or v.recalant)
+        self.b_recaler.setChecked(v.recalant)
+        for w in (self.decalage, self.pivots, self.consigne_recalage):
+            w.setVisible(v.recalant and paire)
+        dx, dy, angle = v.recalage(v.actif) or (0, 0, 0)
+        self.decalage.setText(textes.DECALAGE.format(round(dx), round(dy), textes.decimal(angle / 100, '.2f')))
+        self.b_annuler.setVisible(any(v.recalage(k) for k in (0, 1)))
 
     def sonder(self):
         """Mesure de la pipette."""

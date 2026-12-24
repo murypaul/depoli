@@ -39,6 +39,8 @@ Deux images, ou deux fois la même avec des réglages différents :
 
 Zoom et position sont communs. Les réglages sont liés ou propres à chaque image.
 
+« Recaler », dans le panneau Analyse, superpose deux prises de vue décalées : déplacement à la souris ou aux flèches, au pixel près, et rotation fine. Le recalage reste en mémoire, pour cette paire d'images ; il n'est écrit dans aucun fichier. L'échelle ne se règle pas.
+
 ## Analyse
 
 - Pipette sur une zone de 1 à 101 pixels de côté : moyenne et écart type par canal, L\*a\*b\* (D50) de la moyenne.

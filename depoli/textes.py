@@ -253,6 +253,14 @@ MENTION_LOCAL = 'Contraste local'
 MENTION_CANAL = 'Canal {} seul'
 MENTION_DIFFERENCE = 'Différence × {}'
 COPIE_OUTILS = "Outils d'analyse non enregistrés"
+RECALER = 'Recaler'
+DECALAGE = '{} ; {} px   {}°'
+PIVOTS = ('-0,1', '-0,01', '+0,01', '+0,1')
+PIVOTS_NOMS = ('Tourner de -0,1 degré', 'Tourner de -0,01 degré', 'Tourner de +0,01 degré', 'Tourner de +0,1 degré')
+RECALER_CONSIGNE = 'Glisser ou flèches : déplacer.\nMaj + flèche : 10 pixels'
+RECALAGE_ANNULER = 'Annuler le recalage'
+MENTION_RECALEES = 'Images recalées'
+MENTION_REECHANTILLONNEES = 'Images recalées, rééchantillonnées'
 
 INFOS = 'Infos'
 INFOS_BULLE = 'I'
@@ -337,6 +345,7 @@ TOUCHES = (
     ('Comparer, fermer la comparaison', 'C'),
     ('Comparaison : lier les réglages', 'Maj+L'),
     ('Comparaison : bascule', 'X'),
+    ('Recalage : déplacer l\'image', 'glisser, flèches, Maj+flèches'),
     ('Analyse', 'A'),
     ('Loupe 1:1', 'L maintenue'),
     ('Pipette : figer, libérer', 'Maj+clic'),

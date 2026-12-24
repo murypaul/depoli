@@ -9,12 +9,21 @@ def grille(p, xs, ys, zone, facteur, decalage):
     """Traits aux abscisses `xs` et ordonnées `ys`, en pixels physiques, limités à `zone`.
 
     facteur : pixels physiques par pixel logique ; decalage : (x, y) du widget sur la grille physique."""
+    traits = [QLineF(x + .5, ys[0], x + .5, ys[-1] + 1) for x in xs]
+    traits += [QLineF(xs[0], y + .5, xs[-1] + 1, y + .5) for y in ys]
+    _quadrillage(p, traits, zone, facteur, decalage)
+
+
+def grille_tournee(p, segments, zone, facteur, decalage):
+    """La même grille, en segments ((x, y), (x, y)) : image tournée par le recalage."""
+    _quadrillage(p, [QLineF(QPointF(*a), QPointF(*b)) for a, b in segments], zone, facteur, decalage)
+
+
+def _quadrillage(p, traits, zone, facteur, decalage):
     p.save()
     p.scale(1 / facteur, 1 / facteur)
     p.translate(-decalage[0], -decalage[1])
     p.setClipRect(zone)
-    traits = [QLineF(x + .5, ys[0], x + .5, ys[-1] + 1) for x in xs]
-    traits += [QLineF(xs[0], y + .5, xs[-1] + 1, y + .5) for y in ys]
     for couleur, largeur in ((QColor(0, 0, 0, 102), 3), (QColor(255, 255, 255, 204), 1)):
         plume = QPen(couleur, largeur)
         plume.setCosmetic(True)

@@ -8,6 +8,8 @@ from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V
 PAS = 0.15    # déplacement au clavier, en part de la fenêtre
 # Maj + flèche : sens du déplacement de l'image
 DEPLACEMENTS = {Qt.Key_Left: (1, 0), Qt.Key_Right: (-1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
+# outil « Recaler » : la flèche dit où va l'image
+RECALAGES = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
 
 
 def traiter(fenetre, e):
@@ -42,7 +44,9 @@ def traiter(fenetre, e):
         fenetre.aide_raccourcis()
         return True
     if k == Qt.Key_Escape:
-        if fenetre.en_plein_ecran():
+        if vue.recalant:    # l'outil d'abord : le recalage reste
+            vue.recaler(False)
+        elif fenetre.en_plein_ecran():
             fenetre.plein_ecran()
         elif vue.mode:
             fenetre.fermer_comparaison()
@@ -78,7 +82,11 @@ def traiter(fenetre, e):
         Qt.Key_F: fenetre.plein_ecran,
         Qt.Key_F11: fenetre.plein_ecran,
     }
-    if un:
+    if vue.recalant and k in RECALAGES:
+        dx, dy = RECALAGES[k]
+        n = 10 if maj else 1
+        vue.decaler(n * dx, n * dy, entier=True)
+    elif un:
         vue.basculer(vue.pointeur)
     elif zero:
         vue.tout()
