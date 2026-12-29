@@ -253,6 +253,21 @@ MENTION_LOCAL = 'Contraste local'
 MENTION_CANAL = 'Canal {} seul'
 MENTION_DIFFERENCE = 'Différence × {}'
 COPIE_OUTILS = "Outils d'analyse non enregistrés"
+
+ROGNER = 'Rogner'
+ROGNER_BULLE = 'X'
+ROGNAGE_ENTREE = 'Entrée'
+ROGNAGE_CHAMPS = {'x': 'Gauche', 'y': 'Haut', 'largeur': 'Largeur', 'hauteur': 'Hauteur'}
+ROGNAGE_RETIRER = 'Retirer le cadre'
+ROGNAGE_TRACER = 'Glisser : tracer le cadre'
+ROGNAGE_SAISIR = 'Cadre : valeurs à saisir'
+ROGNAGE_VUE = 'Espace + glisser : déplacer la vue'
+ROGNAGE_HORS = "Cadre hors de l'image"
+ROGNAGE_RTI = 'RTI : pas de rognage'
+COPIE_ROGNER = 'Rogner ({} × {})'
+COPIE_DIMENSIONS = '{} × {} px'
+NOM_ROGNAGE = '{}_rognage'
+RESUME_ROGNAGE = 'rognage'
 RECALER = 'Recaler'
 DECALAGE = '{} ; {} px   {}°'
 PIVOTS = ('-0,1', '-0,01', '+0,01', '+0,1')
@@ -345,6 +360,9 @@ TOUCHES = (
     ('Comparer, fermer la comparaison', 'C'),
     ('Comparaison : lier les réglages', 'Maj+L'),
     ('Comparaison : bascule', 'X'),
+    ('Rogner', 'X'),
+    ('Rognage : cadre, valider', 'flèches, Entrée'),
+    ('Rognage : déplacer la vue', 'Espace+glisser'),
     ('Recalage : déplacer l\'image', 'glisser, flèches, Maj+flèches'),
     ('Analyse', 'A'),
     ('Loupe 1:1', 'L maintenue'),

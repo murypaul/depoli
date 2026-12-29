@@ -168,11 +168,12 @@ class BarreOutils(Barre):
         self.b_grille = outil(textes.GRILLE, fenetre.basculer_grille, textes.GRILLE_BULLE, 'grille')
         self.b_garder = outil(textes.GARDER, fenetre.basculer_garder, textes.GARDER_BULLE, 'garder')
         self.b_analyse = outil(textes.ANALYSE, fenetre.basculer_analyse, textes.ANALYSE_BULLE, 'analyse')
+        self.b_rogner = outil(textes.ROGNER, fenetre.basculer_rognage, textes.ROGNER_BULLE, 'rogner')
         super().__init__((groupe(self.b_un, self.b_ajuster, self.zoom), False),
                          (groupe(self.b_gauche, self.b_droite, self.b_miroir_h, self.b_miroir_v), True),
                          (g_exposition, True), (g_contraste, False),
                          (groupe(self.b_negatif, self.b_gris), False),
-                         (groupe(self.b_grille, self.b_garder, self.b_analyse), True))
+                         (groupe(self.b_grille, self.b_garder, self.b_analyse, self.b_rogner), True))
         self.setObjectName('bas')
 
     def montrer(self, vue, garder, analyse):
@@ -182,6 +183,9 @@ class BarreOutils(Barre):
                          (self.b_negatif, r.negatif), (self.b_gris, r.gris), (self.b_grille, vue.grille),
                          (self.b_garder, garder), (self.b_analyse, analyse)):
             b.setChecked(coche)
+        self.b_rogner.setVisible(not vue.mode)    # en comparaison, X sert à la bascule
+        self.b_rogner.setEnabled(vue.rognage.possible())
+        self.b_rogner.setChecked(vue.rognage.en_cours)
         for curseur, valeur in ((self.exposition, round(r.exposition * 10)), (self.contraste, r.contraste)):
             curseur.blockSignals(True)
             curseur.setValue(valeur)

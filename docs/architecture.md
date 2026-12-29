@@ -12,6 +12,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `rendu.py` | niveau de pyramide, profil d'écran (`Ecran`), `Reglages`, `rendre()` |
 | `couleur.py` | profils ICC : matrice et courbes, lcms pour les profils à tables |
 | `orientation.py` | les huit orientations : composer, appliquer à un tableau |
+| `cadre.py` | cadre de rognage, sans Qt : repères, gestes, ce que vise le pointeur |
 | `filtres.py` | outils d'analyse sur les couleurs et les tons : `Filtres`, statistiques figées (`Mesure`) |
 | `pipette.py` | mesure d'une zone : moyenne, écart type, L*a*b* |
 | `applications.py` | applications qui ouvrent un type de fichier (`.desktop`, `mimeapps.list`), ligne de commande |
@@ -47,6 +48,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `prise.py` | prise de vue montrée dans « Infos » : EXIF, XMP, IPTC, lus dans leur propre fil, panneau ouvert seulement, pour une image ou les deux comparées ; ni GPS, ni date de modification ; auteur et droits : tous les champs qui ne se répètent pas |
 | `chargeur.py`, `analyse.py`, `fils.py` | fils de lecture et de calcul ; préchargement du dossier |
 | `dossier.py`, `balises.py`, `memoire.py`, `erreurs.py` | images d'un dossier, métadonnées TIFF, budget de mémoire, causes d'échec |
+| `elagage.py` | XMP et IPTC d'une copie rognée |
 
 | `interface/` | Rôle |
 |---|---|
@@ -59,6 +61,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
 | `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
+| `rognage.py` | outil « Rogner » : cadres par image, souris, tracé, panneau |
 | `acceleration.py` | confirmation, choix dans le dossier (examen dans un fil à part), file en mémoire, fil et avis d'« Accélérer l'ouverture », reprise à l'ouverture d'un dossier |
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
 
@@ -230,6 +233,14 @@ Copie TIFF (deflate, prédicteur) du côté actif : même profondeur (16 bits si
 - Pas de copie : NEF, canaux supplémentaires autres qu'un alpha.
 
 Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Seul un arrêt brutal peut en laisser un.
+
+### Rognage
+
+Un cadre (x, y, largeur, hauteur) compte en pixels de l'image telle qu'elle est lue, orientation EXIF appliquée, avant la pose : seule forme gardée (`Vue.rognage.cadres`, en mémoire, par image) et passée à `copie.enregistrer`. Souris, flèches et panneau travaillent sous la pose, par `cadre.tourner` et `cadre.detourner`. La copie découpe puis pose.
+
+- Image hors mémoire : seuls les segments qui touchent le cadre sont décodés ; la mémoire demandée est celle du cadre. Un cadre qui tient en mémoire se copie sans « Ouverture rapide ». Un fichier en bandes à quart de tour, trop grand, n'est pas proposé à la copie, rognée ou non.
+- Métadonnées : sont retirés les dimensions, la zone du sujet et le remplissage de l'EXIF ; du XMP, les dimensions, vignettes, zones repérées, recadrage Camera Raw, panorama et images jointes ; de l'IPTC, les enregistrements 3 à 9 et l'aperçu 2:200 à 202. Un bloc XMP ou IPTC illisible qui porte peut-être un de ces champs est retiré en entier. Sans cadre, rien ne change.
+- À l'écran, le voile, les filets et les poignées sont hors du cadre : ses pixels ne changent pas. Ils sont absents de la copie de la vue.
 
 ### Ouverture rapide
 

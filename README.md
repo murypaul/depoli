@@ -63,6 +63,7 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 ## Copies
 
 - Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage. Tons recalculés : écrite en 16 bits.
+- Rogner (X) : un cadre tracé sur l'image, réglable à la souris, aux flèches ou en pixels. La copie ne garde que cette partie, sans changer les valeurs, avec le profil, la résolution et les métadonnées ; dimensions, repères et vignettes de l'image entière sont retirés. Espace + glisser déplace la vue. Non proposé en comparaison, ni pour un RTI ou un NEF.
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.
 
@@ -122,6 +123,9 @@ Les versions précédentes restent sur le disque. Le script les liste.
 | Image suivante, précédente | Droite, Gauche |
 | Zoom, déplacement | molette ; glisser |
 | Comparer | C |
+| Rogner | X |
+| Rognage : cadre, copie | flèches, Maj+flèches ; Entrée |
+| Rognage : déplacer la vue | Espace ou bouton du milieu + glisser |
 | Analyse | A |
 | Loupe | L maintenue |
 | Pipette : figer, libérer | Maj+clic |

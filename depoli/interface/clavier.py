@@ -8,7 +8,7 @@ from depoli.orientation import DROITE, GAUCHE, MIROIR_H, MIROIR_V
 PAS = 0.15    # déplacement au clavier, en part de la fenêtre
 # Maj + flèche : sens du déplacement de l'image
 DEPLACEMENTS = {Qt.Key_Left: (1, 0), Qt.Key_Right: (-1, 0), Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1)}
-# outil « Recaler » : la flèche dit où va l'image
+# outils « Recaler » et « Rogner » : la flèche dit où va l'image, ou le cadre
 RECALAGES = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
 
 
@@ -46,6 +46,8 @@ def traiter(fenetre, e):
     if k == Qt.Key_Escape:
         if vue.recalant:    # l'outil d'abord : le recalage reste
             vue.recaler(False)
+        elif vue.rognage.en_cours:    # le cadre reste
+            vue.rognage.activer(False)
         elif fenetre.en_plein_ecran():
             fenetre.plein_ecran()
         elif vue.mode:
@@ -76,13 +78,20 @@ def traiter(fenetre, e):
         Qt.Key_C: fenetre.basculer_comparaison,
         Qt.Key_L: fenetre.basculer_lien if maj else lambda: e.isAutoRepeat() or vue.louper(True),
         Qt.Key_A: fenetre.basculer_analyse,
-        Qt.Key_X: vue.basculer_images,
+        Qt.Key_X: vue.basculer_images if vue.mode else lambda: e.isAutoRepeat() or fenetre.basculer_rognage(),
         Qt.Key_I: fenetre.basculer_infos,
         Qt.Key_B: fenetre.basculer_fond,
         Qt.Key_F: fenetre.plein_ecran,
         Qt.Key_F11: fenetre.plein_ecran,
     }
-    if vue.deplacable and k in RECALAGES:
+    cadre = vue.rognage.montre and vue.rognage.cadre is not None
+    if cadre and k in RECALAGES:
+        dx, dy = RECALAGES[k]
+        n = 10 if maj else 1
+        vue.rognage.fleche(n * dx, n * dy)
+    elif vue.rognage.en_cours and vue.rognage.cadre is not None and k in (Qt.Key_Return, Qt.Key_Enter):
+        fenetre.copies.ouvrir()
+    elif vue.deplacable and k in RECALAGES:
         dx, dy = RECALAGES[k]
         n = 10 if maj else 1
         vue.decaler(n * dx, n * dy, entier=True)

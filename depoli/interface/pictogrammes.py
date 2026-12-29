@@ -13,6 +13,7 @@ TRACES = {
     'miroir_h': 'M10 2v16M7 5 2 15h5zM13 5l5 10h-5z',
     'miroir_v': 'M2 10h16M5 7 15 2v5zM5 13l10 5v-5z',
     'negatif': 'M10 2a8 8 0 1 0 0 16zM10 2a8 8 0 0 1 0 16',
+    'rogner': 'M5 1v14h14M1 5h14v14',
     'gris': 'M3 3h14v14H3zM7.7 3v14M12.3 3v14M14 6h1M14 9h1M14 12h1',
     'grille': 'M5 2h10l3 3v10l-3 3H5l-3-3V5zM2 10h16M10 2v16',
     'garder': 'M7 2h6M8 2v6l-3 3v2h10v-2l-3-3V2M10 13v5',    # punaise

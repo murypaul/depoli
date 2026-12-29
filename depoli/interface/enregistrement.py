@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from depoli import cadre as cadres
 from depoli import copie, rendu, textes
 from depoli.filtres import AUCUN
 from depoli.interface.vue import DIFFERENCE
@@ -24,9 +25,11 @@ from depoli.orientation import DROIT
 DUREE_AVIS = 4000    # ms
 
 
-def resume(pose, reglages):
+def resume(pose, reglages, rogne=False):
     """Aides actives, en une phrase."""
     parties = [textes.ROTATIONS[pose]] if pose != DROIT else []
+    if rogne:
+        parties.append(textes.RESUME_ROGNAGE)
     r = reglages
     if r.exposition:
         parties.append(textes.RESUME_EXPOSITION.format(textes.IL.format(textes.decimal(r.exposition, '+.1f'))))
@@ -41,20 +44,24 @@ def resume(pose, reglages):
 
 
 class Dialogue(QDialog):
-    """Ce qui sera écrit, et où. `image`, `pose`, `reglages` : l'état au moment de l'ouverture."""
+    """Ce qui sera écrit, et où. `image`, `pose`, `reglages` : l'état au moment de l'ouverture ; `cadre` : celui de
+    l'image, coché d'avance si `rogner`."""
 
-    def __init__(self, parent, image, pose, reglages, outils=False):
+    def __init__(self, parent, image, pose, reglages, outils=False, cadre=None, rogner=False):
         super().__init__(parent)
         self.image, self.pose, self.reglages = image, pose, reglages
-        self.destination = copie.proposer(image.chemin)
+        self.cadre = cadre
+        rogner = rogner and cadre is not None
+        self._propose_rogne, self._choisi = rogner, False
+        self.destination = copie.proposer(image.chemin, textes.NOM_ROGNAGE if rogner else None)
         self.setWindowTitle(textes.COPIE)
         self.setModal(True)
-        cadre = QFrame()
-        cadre.setObjectName('dialogue')
-        boite = QVBoxLayout(cadre)
+        fond = QFrame()
+        fond.setObjectName('dialogue')
+        boite = QVBoxLayout(fond)
         boite.setContentsMargins(22, 18, 22, 18)
         boite.setSpacing(10)
-        self.resume = discret(resume(pose, reglages))
+        self.resume = discret(resume(pose, reglages, rogner))
         self.resume.setWordWrap(True)
         boite.addWidget(titre(textes.COPIE))
         boite.addWidget(self.resume)
@@ -65,6 +72,11 @@ class Dialogue(QDialog):
             self.calcule = discret(textes.COPIE_RTI.format(textes.RENDUS[image.cle[1]].lower()))
             boite.addWidget(self.calcule)
 
+        self.c_cadre = None
+        if cadre is not None:
+            self.c_cadre = case_dialogue()
+            self.c_cadre.setChecked(rogner)
+            boite.addWidget(self.c_cadre)
         self.c_rotation = case_dialogue(textes.COPIE_ROTATION)
         self.c_rotation.setChecked(pose != DROIT)
         self.c_rotation.setEnabled(pose != DROIT)
@@ -75,16 +87,17 @@ class Dialogue(QDialog):
         note = discret(textes.COPIE_RECALCULEES if possibles else textes.TONS_IMPOSSIBLES)
         note.setContentsMargins(26, 0, 0, 0)
         # une image qui ne s'affiche pas ne s'écrit que morceau par morceau
-        hors = image is parent.vue.hors[parent.vue.actif]
+        self.hors = image is parent.vue.hors[parent.vue.actif]
         self.c_rapide = case_dialogue(textes.RAPIDE)
-        self.c_rapide.setChecked(hors)
-        self.c_rapide.setEnabled(not hors)
+        self.c_rapide.setChecked(self.hors)
+        self.c_rapide.setEnabled(not self.hors)
         note_rapide = discret(textes.RAPIDE_NOTE)
         note_rapide.setContentsMargins(26, 0, 0, 0)
         for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
             boite.addWidget(w)
-        for case in (self.c_rotation, self.c_tons, self.c_rapide):
-            case.toggled.connect(lambda _: self._dire())
+        for case in (self.c_cadre, self.c_rotation, self.c_tons, self.c_rapide):
+            if case is not None:
+                case.toggled.connect(lambda _: self._dire())
 
         ligne = QHBoxLayout()
         self.fichier = Nom()
@@ -109,21 +122,48 @@ class Dialogue(QDialog):
         boite.addLayout(actions)
         dehors = QVBoxLayout(self)
         dehors.setContentsMargins(0, 0, 0, 0)
-        dehors.addWidget(cadre)
+        dehors.addWidget(fond)
         self.setMinimumWidth(520)
         self._dire()
         self.annuler.setFocus()    # Entrée n'écrit pas sans un choix
 
+    def _dire_cadre(self):
+        """Libellé de la case, résumé, nom proposé et copie par morceaux suivent le cadre."""
+        rogne = self.c_cadre.isChecked()
+        image, pose = self.image, self.choix()[0]
+        vu = cadres.tourner(self.cadre, pose, image.largeur, image.hauteur)
+        self.c_cadre.setText(textes.COPIE_ROGNER.format(vu.largeur, vu.hauteur))
+        self.resume.setText(resume(self.pose, self.reglages, rogne))
+        if rogne != self._propose_rogne and not self._choisi:
+            self._propose_rogne = rogne
+            self.destination = copie.proposer(image.chemin, textes.NOM_ROGNAGE if rogne else None)
+        if self.hors:    # un cadre qui tient en mémoire se lit d'un bloc
+            oblige = not (rogne and image.tient(self.cadre))
+            if oblige or not self.c_rapide.isEnabled():
+                self.c_rapide.blockSignals(True)
+                self.c_rapide.setChecked(oblige)
+                self.c_rapide.setEnabled(not oblige)
+                self.c_rapide.blockSignals(False)
+
+    def cadre_choisi(self):
+        return self.cadre if self.c_cadre is not None and self.c_cadre.isChecked() else None
+
     def _dire(self):
+        if self.cadre is not None:
+            self._dire_cadre()
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(bulle(self.destination))
         details = [textes.COPIE_FORMAT.format(copie.profondeur(self.image, self.c_tons.isChecked()))]
+        if self.cadre is not None:    # ce qui sera écrit, entier ou rogné
+            garde = self.cadre_choisi() or cadres.Cadre(0, 0, self.image.largeur, self.image.hauteur)
+            details.append(textes.COPIE_DIMENSIONS.format(
+                *cadres.tournees(self.choix()[0], garde.largeur, garde.hauteur)))
         if self.image.pages > 1:
             details.append(textes.COPIE_PAGE.format(self.image.pages))
         self.format.setText('   '.join(details))
         cause = textes.NOM_PRIS if copie.existe(self.destination) else ''
         if not cause and self.c_rapide.isChecked() and isinstance(self.image, zones.HorsMemoire):
-            cause = self.image.empeche_copie(self.choix()[0])
+            cause = self.image.empeche_copie(self.choix()[0], self.cadre_choisi())
         self.erreur.setText(cause)
         self.erreur.setVisible(bool(cause))
         self.valider.setEnabled(not cause)
@@ -144,6 +184,7 @@ class Dialogue(QDialog):
         chemin = self.demander_destination()
         if chemin:
             self.destination = copie.en_tiff(os.path.abspath(chemin))
+            self._choisi = True
             self._dire()
 
     def choix(self):
@@ -167,15 +208,15 @@ class Ecriture(QObject):
     def occupe(self):
         return self._fil is not None
 
-    def lancer(self, image, destination, pose, reglages, rapide=False):
+    def lancer(self, image, destination, pose, reglages, rapide=False, cadre=None):
         self.annule = threading.Event()
         self.destination = destination
         # pas un fil démon : à la sortie, Python attend qu'il ait retiré son fichier provisoire
         self._fil = threading.Thread(target=self._travailler, args=(image, destination, pose, reglages, self.annule,
-                                                                 rapide))
+                                                                    rapide, cadre))
         self._fil.start()
 
-    def _travailler(self, image, destination, pose, reglages, annule, rapide):
+    def _travailler(self, image, destination, pose, reglages, annule, rapide, cadre):
         dit = 0
 
         def avancer(part):
@@ -185,7 +226,7 @@ class Ecriture(QObject):
                 self.avance.emit(dit)
 
         try:
-            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer)
+            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer, cadre)
         except Annule:
             resultat = None
         except copie.Echec as e:
@@ -272,13 +313,18 @@ class Enregistrement(QObject):
             return
         if self.dialogue is not None:
             self.dialogue.deleteLater()
+        rognage = self.vue.rognage
         if self.vue.image is None:
-            self.dialogue = Dialogue(self.fenetre, self._image(), DROIT, rendu.NEUTRE)
+            image = self._image()
+            self.dialogue = Dialogue(self.fenetre, image, DROIT, rendu.NEUTRE, cadre=rognage.cadre_de(image),
+                                     rogner=rognage.en_cours)
         else:
             image = self.vue.montree(self.vue.actif)    # un RTI : sous la lumière de ce moment
             outils = (self.vue.mode == DIFFERENCE or self.vue.aides[self.vue.actif].filtres != AUCUN
                       or self.vue.recalage(self.vue.actif) is not None)
-            self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages, outils)
+            cadre = None if getattr(image, 'calculee', False) else rognage.cadre_de(image)
+            self.dialogue = Dialogue(self.fenetre, image, self.vue.pose, self.vue.reglages, outils, cadre,
+                                     rognage.en_cours)
         self.dialogue.accepted.connect(self._lancer)
         self.dialogue.open()
 
@@ -287,7 +333,7 @@ class Enregistrement(QObject):
         if self.ecriture.occupe() or self.autre_ecriture():
             return
         self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
-        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.c_rapide.isChecked())
+        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.c_rapide.isChecked(), d.cadre_choisi())
         self.change.emit()
         self.fenetre.setFocus()
 

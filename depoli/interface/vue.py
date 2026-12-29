@@ -28,6 +28,7 @@ from depoli.filtres import AUCUN, Filtres, Mesure
 from depoli.interface import dessin
 from depoli.interface.finesse import Finesse
 from depoli.interface.lumiere import depuis_disque
+from depoli.interface.rognage import Rognage
 from depoli.lecture import rti, zones
 from depoli.lecture.charge import Cible, zoom_entier
 from depoli.orientation import DROIT, MIROIR_H, MIROIR_V, appliquer, composer, transposee
@@ -139,6 +140,7 @@ class Vue(QWidget):
         self.pointeur = None
         self._appui = self._dernier = None
         self._glisse = False
+        self.rognage = Rognage(self)
         self.setFocusPolicy(Qt.ClickFocus)    # un clic sur l'image reprend les flèches à la lumière
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -541,6 +543,7 @@ class Vue(QWidget):
         """Ouvre le côté droit, vide, et l'active."""
         self.mode, self.actif, self.coupure = mode, 1, .5
         self._avant, self.recalant = COTE, False
+        self.rognage.actif = False
         self._curseur()
         self.images[1], self.messages[1], self.hors[1] = None, '', None
         self.aides[1], self.lie = self.aides[0], True
@@ -999,11 +1002,12 @@ class Vue(QWidget):
         p = QPainter(self)
         t = p.deviceTransform()
         self._frac = (t.dx() - math.floor(t.dx() + .5), t.dy() - math.floor(t.dy() + .5))
-        self._peindre(p, self.composer(), self._frac)
+        self._peindre(p, self.composer(), self._frac, outils=True)
 
-    def _peindre(self, p, tampons, frac):
+    def _peindre(self, p, tampons, frac, outils=False):
         """frac : décalage de la surface peinte par rapport à la grille physique. Rend les rectangles, en pixels
-        physiques, de ce qui peut dépasser de l'image (longueur de la règle, loupe)."""
+        physiques, de ce qui peut dépasser de l'image (longueur de la règle, loupe). outils : le cadre de rognage,
+        qui n'est que de l'interface."""
         d = self.devicePixelRatioF()
         fond = QColor(self.fond, self.fond, self.fond)
         depasse = []
@@ -1035,6 +1039,8 @@ class Vue(QWidget):
                     dessin.grille(p, *self.lignes_grille(k), zone, d, frac)
             self._dessiner_pipette(p, k, zone, frac)
             depasse.append(self._dessiner_regle(p, k, zone, frac))
+        if outils:
+            self.rognage.peindre(p, frac)
         depasse.append(self._dessiner_loupe(p, frac))
         return [r for r in depasse if r is not None]
 
@@ -1226,6 +1232,8 @@ class Vue(QWidget):
 
     # souris
     def mousePressEvent(self, e):
+        if self.rognage.presser(e):
+            return
         if e.button() == Qt.LeftButton:
             self.activer(self.cote_sous(e.position()))
             if e.modifiers() & Qt.ControlModifier and self.cote_sous(e.position()) in self.cotes_rti():
@@ -1242,6 +1250,11 @@ class Vue(QWidget):
         self.pointeur = e.position()
         if self._eclaire:
             self._viser(e.position())
+            return
+        if self.rognage.bouger(e):
+            if self.loupe:
+                self.update()
+            self._signaler()
             return
         if self._appui is not None and self.ref is not None:
             if not self._glisse and (e.position() - self._appui).manhattanLength() >= SEUIL_GLISSER:
@@ -1262,6 +1275,7 @@ class Vue(QWidget):
         self._signaler()
 
     def _curseur(self):
+        """Curseur hors de l'outil « Rogner », qui pose les siens."""
         self.setCursor(Qt.SizeAllCursor if self.recalant else Qt.OpenHandCursor)
 
     def _viser(self, pos):
@@ -1274,6 +1288,11 @@ class Vue(QWidget):
         self.eclairer(*depuis_disque((bx - x - L / 2) / rayon, (H / 2 - by) / rayon), k)
 
     def mouseReleaseEvent(self, e):
+        pris = self.rognage.relacher(e)
+        if pris:
+            if pris == 'clic':
+                self._cliquer(e)
+            return
         if e.button() == Qt.LeftButton and self._eclaire:
             self._eclaire = False
             return
@@ -1282,14 +1301,17 @@ class Vue(QWidget):
         self._appui = None
         self._curseur()
         if not self._glisse:
-            self.pointeur = e.position()
-            k = self.cote_sous(e.position())
-            if e.modifiers() & Qt.ShiftModifier and self.aides[k].pipette and self.images[k] is not None:
-                self.figer(e.position(), k)
-            elif self.aides[k].regle and self.images[k] is not None:    # avec la règle, un clic pose un point
-                self.poser_point(e.position(), k)
-            else:
-                self.basculer(e.position())
+            self._cliquer(e)
+
+    def _cliquer(self, e):
+        self.pointeur = e.position()
+        k = self.cote_sous(e.position())
+        if e.modifiers() & Qt.ShiftModifier and self.aides[k].pipette and self.images[k] is not None:
+            self.figer(e.position(), k)
+        elif self.aides[k].regle and self.images[k] is not None:    # avec la règle, un clic pose un point
+            self.poser_point(e.position(), k)
+        else:
+            self.basculer(e.position())
 
     def wheelEvent(self, e):
         crans = e.angleDelta().y() / 120

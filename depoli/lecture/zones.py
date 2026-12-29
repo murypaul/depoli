@@ -67,12 +67,27 @@ class HorsMemoire(Charge):
         """Vrai si les rangées écrites avec cette pose sont des colonnes du fichier."""
         return couchee(self.orientation) != (pose[0] == 0)
 
-    def empeche_copie(self, pose=DROIT):
+    def segment_trop_grand(self):
+        plan = self.plans[0]
+        return plan.sh * plan.sw * plan.canaux * plan.dtype.itemsize > SEGMENT_MAXI
+
+    def besoin(self, cadre=None):
+        """Octets à réunir pour lire et orienter l'image, ou son seul cadre (x, y, largeur, hauteur)."""
+        plan = self.plans[0]
+        largeur, hauteur = cadre[2:] if cadre else (self.largeur, self.hauteur)
+        return largeur * hauteur * plan.canaux * plan.dtype.itemsize * (2 if self.orientation != 1 else 1)
+
+    def tient(self, cadre):
+        """Vrai si ce cadre se copie d'un bloc, sans la copie par morceaux."""
+        return not self.segment_trop_grand() and self.besoin(cadre) <= systeme.memoire_disponible() - memoire.RESERVE
+
+    def empeche_copie(self, pose=DROIT, cadre=None):
         """Cause qui interdit la copie par morceaux de ce fichier, ou ''."""
         plan = self.plans[0]
-        if plan.sh * plan.sw * plan.canaux * plan.dtype.itemsize > SEGMENT_MAXI:
+        if self.segment_trop_grand():
             return textes.BANDES_TROP_GRANDES
-        besoin = self.largeur * self.hauteur * plan.canaux * plan.dtype.itemsize * 2
+        largeur, hauteur = cadre[2:] if cadre else (self.largeur, self.hauteur)
+        besoin = largeur * hauteur * plan.canaux * plan.dtype.itemsize * 2
         if self.en_travers(pose) and not plan.tuile and besoin > systeme.memoire_disponible() - memoire.RESERVE:
             return textes.ROTATION_BANDES
         return ''

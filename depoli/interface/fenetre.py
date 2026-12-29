@@ -4,7 +4,15 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSettings, QSize, Qt
 from PySide6.QtGui import QIcon, QKeyEvent
-from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMenu, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QFileDialog,
+    QLineEdit,
+    QMenu,
+    QVBoxLayout,
+    QWidget,
+)
 
 from depoli import rendu, textes
 from depoli.interface import bureau, clavier, menus
@@ -248,6 +256,10 @@ class Fenetre(QWidget):
             self.vue.recaler(False)    # sans son panneau, l'outil prendrait les flèches sans le dire
         self._etat_outils()
 
+    def basculer_rognage(self):
+        self.vue.rognage.activer(not self.vue.rognage.actif)
+        self._etat_outils()    # le clic a coché le bouton
+
     def basculer_infos(self):
         self.infos_ouvertes = not self.infos_ouvertes
         self._vide(self.navigation.courant is None)
@@ -392,9 +404,11 @@ class Fenetre(QWidget):
         super().changeEvent(e)
         if e.type() == QEvent.ActivationChange and hasattr(self, 'vue') and not self.isActiveWindow():
             self.vue.louper(False)    # le relâchement de la touche ira ailleurs
+            self.vue.rognage.tenir(False)
         if e.type() == QEvent.WindowStateChange and hasattr(self, 'vue'):
             if self.en_plein_ecran():
                 self.vue.recaler(False)    # le panneau de l'outil y est masqué
+                self.vue.rognage.activer(False)
             self._vide(self.navigation.courant is None)
 
     def resizeEvent(self, e):
@@ -446,11 +460,19 @@ class Fenetre(QWidget):
         if e.type() == QEvent.KeyRelease and isinstance(e, QKeyEvent) and e.key() == Qt.Key_L and not e.isAutoRepeat():
             self.vue.louper(False)    # où que soit le clavier
             return False
+        if e.type() == QEvent.KeyRelease and isinstance(e, QKeyEvent) and e.key() == Qt.Key_Space \
+                and not e.isAutoRepeat():
+            self.vue.rognage.tenir(False)
+            return False
         if not (e.type() == QEvent.KeyPress and isinstance(e, QKeyEvent) and isinstance(objet, QWidget)
                 and objet.window() is self and not isinstance(objet, QMenu)):
             return False
         if isinstance(objet, QLineEdit) and e.key() != Qt.Key_Escape:
             return False    # la saisie garde ses touches
+        if e.key() == Qt.Key_Space and self.vue.rognage.montre and not self.aide.isVisible() \
+                and not isinstance(objet, QAbstractButton):    # un bouton qui a le clavier garde sa touche
+            self.vue.rognage.tenir(True)
+            return True
         regle = isinstance(objet, Curseur | Rideau | Disque)
         if regle and e.key() in FLECHES and not e.modifiers() & Qt.ShiftModifier:
             return False    # les flèches règlent le curseur qui a le clavier

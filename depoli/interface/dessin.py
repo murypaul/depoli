@@ -80,6 +80,40 @@ def zone(p, rectangle, volet, facteur, decalage):
     p.restore()
 
 
+def cadre(p, image, rectangle, volet, facteur, decalage):
+    """Cadre de rognage, en pixels physiques (x0, y0, x1, y1) : l'image est assombrie au dehors. Voile, filets et
+    poignées restent hors du cadre, dont les pixels ne changent pas."""
+    p.save()
+    p.scale(1 / facteur, 1 / facteur)
+    p.translate(-decalage[0], -decalage[1])
+    p.setClipRect(volet)
+    x0, y0, x1, y1 = rectangle
+    gauche, haut, droite, bas = image
+    voile = QColor(0, 0, 0, 140)
+    for a, b, c, d in ((gauche, haut, droite, y0), (gauche, y1, droite, bas), (gauche, y0, x0, y1),
+                       (x1, y0, droite, y1)):
+        if c > a and d > b:
+            p.fillRect(QRectF(a, b, c - a, d - b), voile)
+    # un filet clair puis un filet sombre : visibles sur une image claire comme sur une sombre
+    e = max(1, round(facteur))
+    for couleur, m in ((QColor(255, 255, 255), e), (QColor(0, 0, 0), 2 * e)):
+        x, y, w, h = x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m
+        for bande in (QRectF(x, y, w, e), QRectF(x, y + h - e, w, e), QRectF(x, y + e, e, h - 2 * e),
+                      QRectF(x + w - e, y + e, e, h - 2 * e)):
+            p.fillRect(bande, couleur)
+    c = round(8 * facteur)
+    xs, ys = [(x0 - c, 'g'), (x1, 'd')], [(y0 - c, 'h'), (y1, 'b')]
+    carres = [(x, y) for x, _ in xs for y, _ in ys]
+    if x1 - x0 > 4 * c:    # milieux des côtés, quand ils ne touchent pas les coins
+        carres += [((x0 + x1 - c) // 2, y) for y, _ in ys]
+    if y1 - y0 > 4 * c:
+        carres += [(x, (y0 + y1 - c) // 2) for x, _ in xs]
+    for x, y in carres:
+        p.fillRect(QRectF(x, y, c, c), QColor(0, 0, 0))
+        p.fillRect(QRectF(x + e, y + e, c - 2 * e, c - 2 * e), QColor(255, 255, 255))
+    p.restore()
+
+
 def dire(p, message, zone):
     """Message encadré au milieu de `zone`."""
     marge = zone.adjusted(24, 24, -24, -24)

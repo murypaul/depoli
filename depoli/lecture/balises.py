@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from depoli import textes
-from depoli.lecture import formats
+from depoli.lecture import elagage, formats
 
 # répertoire principal : description, appareil, logiciel, date, auteur, droits, XMP, IPTC, champs de Windows
 REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 33432, 33723,
@@ -19,6 +19,8 @@ REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 3343
 EXIF, GPS = 34665, 34853
 # EXIF : note du fabricant (positions absolues), interopérabilité, dimensions (changent avec la rotation)
 EXIF_LAISSEES = (37500, 40965, 40962, 40963)
+# en plus, pour une partie de l'image : zone et place du sujet, remplissage (restes possibles d'une miniature)
+EXIF_ROGNEES = (37396, 41492, 59932)
 TAILLES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
 _UNITES = {3: 2, 4: 4, 5: 4, 8: 2, 9: 4, 10: 4, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
 ENTREE_MAXI = 64 << 20
@@ -42,8 +44,8 @@ class Balises:
             return defaut
         return int.from_bytes(e[2][:TAILLES[e[0]]], 'little')
 
-    def reprises(self):
-        """Entrées du répertoire principal à écrire dans la copie."""
+    def reprises(self, rogne=False):
+        """Entrées du répertoire principal à écrire dans la copie ; rogne : la copie ne garde qu'une partie."""
         sortie = {b: e for b, e in self.principal.items() if b in REPRISES}
         description = sortie.get(270)
         # description qui décrit les plans du fichier d'origine (tifffile, ImageJ, OME) : fausse dans la copie
@@ -56,6 +58,14 @@ class Balises:
         if 700 in sortie:
             xmp = droit(sortie[700][2])
             sortie[700] = (1, len(xmp), xmp)
+        if rogne:
+            for balise, genre, filtrer in ((700, 1, elagage.xmp), (33723, 7, elagage.iptc)):
+                if balise in sortie:
+                    octets = filtrer(sortie[balise][2])
+                    if not octets:
+                        del sortie[balise]
+                    elif octets != sortie[balise][2]:
+                        sortie[balise] = (genre, len(octets), octets)
         return sortie
 
 

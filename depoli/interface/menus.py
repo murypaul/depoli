@@ -38,6 +38,7 @@ def menu_image(fenetre, pos):
         None,
         (textes.CHANGER_IMAGE if vue.mode else textes.COMPARER_AVEC, 'C', lambda: fenetre.ouvrir_choix(ou), True),
         None,
+        *([(textes.ROGNER, 'X', fenetre.basculer_rognage, True)] if vue.rognage.possible() else []),
         (textes.COPIER_VUE, 'Ctrl+C', fenetre.copier_vue, avec_image),
         (textes.COPIE_MENU, '', fenetre.copies.ouvrir, fenetre.copies.possible()),
         *([(textes.ACCELERER_MENU, '', fenetre.acceleration.ouvrir, fenetre.acceleration.ajoutable(chemin))]

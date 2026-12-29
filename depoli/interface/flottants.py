@@ -7,6 +7,7 @@ from depoli.interface.analyse import Panneau, mentions_analyse
 from depoli.interface.comparaison import Etiquette, Rideau
 from depoli.interface.enregistrement import Avis
 from depoli.interface.lumiere import Lampe
+from depoli.interface.rognage import Panneau as PanneauRognage
 from depoli.interface.vue import RIDEAU
 from depoli.interface.widgets import bouton, discret, flottant
 from depoli.lecture.dossier import nom
@@ -40,6 +41,7 @@ class Flottants(QObject):
         self.lampe = Lampe(vue)
         self.analyse = Panneau(vue)
         self.analyse_ouverte = False
+        self.rognage = PanneauRognage(vue, lambda: fenetre.copies.ouvrir())
         # les fausses couleurs restent dites quand la barre d'état est cachée
         self.mention = discret()
         self.mention.setParent(vue)
@@ -51,10 +53,11 @@ class Flottants(QObject):
         self.b_accelerer = bouton(textes.ACCELERER_MENU, lambda: fenetre.acceleration.ouvrir(), nom='plein_texte')
         self.b_accelerer.setParent(vue)
         self.b_accelerer.setCursor(Qt.ArrowCursor)
-        for w in (self.puce, self.pas, self.lampe, self.analyse, self.mention, self.b_rapide, self.b_accelerer):
+        for w in (self.puce, self.pas, self.lampe, self.analyse, self.rognage, self.mention, self.b_rapide,
+                  self.b_accelerer):
             flottant(w)
             w.hide()
-        for w in (vue, self.puce, self.pas, self.avis, self.lampe, self.analyse):
+        for w in (vue, self.puce, self.pas, self.avis, self.lampe, self.analyse, self.rognage):
             w.installEventFilter(self)
 
     def _creer_pastille(self):
@@ -107,6 +110,12 @@ class Flottants(QObject):
         if self.analyse_ouverte:
             self.analyse.montrer()
         self.analyse.setVisible(self.analyse_ouverte and v.ref is not None and not plein)
+        rogne = v.rognage.en_cours and not plein
+        if rogne:
+            self.rognage.montrer(self.fenetre.copies.possible())
+            for b in (self.b_prec, self.b_suiv):    # ils prendraient les côtés du cadre
+                b.hide()
+        self.rognage.setVisible(rogne)
         mentions = '   '.join(mentions_analyse(v))
         self.mention.setText(mentions)
         self.mention.setVisible(bool(mentions) and plein)
@@ -136,6 +145,10 @@ class Flottants(QObject):
         if dessous + self.analyse.height() > v.height() and dessous > 12:    # à côté de la lumière
             a_droite, dessous = self.lampe.x() - self.analyse.width() - 8, 12
         self.analyse.move(a_droite, dessous)
+        self.rognage.adjustSize()
+        place = self.analyse.x() - self.rognage.width() - 8 if self.analyse.isVisibleTo(v) else \
+            v.width() - self.rognage.width() - 12
+        self.rognage.move(max(place, 0), 12)
         self.mention.adjustSize()
         self.mention.move(12, 12)
         self.pas.move((v.width() - self.pas.width()) // 2, v.height() - self.pas.height() - 12)
@@ -164,7 +177,8 @@ class Flottants(QObject):
             if e.type() == QEvent.LayoutRequest:
                 self.placer()
         elif e.type() in (QEvent.Enter, QEvent.Leave):
-            visible = e.type() == QEvent.Enter and len(self.fenetre.navigation.images) > 1
+            visible = e.type() == QEvent.Enter and len(self.fenetre.navigation.images) > 1 \
+                and not self.vue.rognage.en_cours
             self.b_prec.setVisible(visible)
             self.b_suiv.setVisible(visible)
         elif e.type() == QEvent.Resize:

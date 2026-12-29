@@ -16,11 +16,13 @@ import unicodedata
 import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import imagecodecs
 import numpy as np
 import tifffile
 
+from depoli import cadre as cadres
 from depoli import couleur, noyau, rendu, systeme, textes
 from depoli.lecture import balises, memoire, segments, zones
 from depoli.lecture.dossier import INFO
@@ -65,14 +67,15 @@ def existe(chemin):
         return False
 
 
-def proposer(source):
-    """`<nom>_copie.tif` à côté de l'original, numéroté si ce nom est pris."""
+def proposer(source, modele=None):
+    """`<nom>_copie.tif` à côté de l'original, numéroté si ce nom est pris ; modele : autre gabarit que
+    NOM_COPIE."""
     dossier, fichier = os.path.split(os.path.abspath(source))
     if fichier.lower() == INFO:    # Relight : la copie va à côté du dossier, pas parmi ses plans
         dossier, radical = os.path.split(dossier)
     else:
         radical = os.path.splitext(fichier)[0]
-    radical = textes.NOM_COPIE.format(radical)
+    radical = (modele or textes.NOM_COPIE).format(radical)
     try:
         pris = set(map(_plat, os.listdir(dossier)))    # listé une fois : un dossier du NAS peut être long
     except OSError:
@@ -108,14 +111,30 @@ def _intact(image):
         raise Echec(textes.ORIGINAL_CHANGE)
 
 
-def _pixels(image, annule):
-    """Valeurs du fichier, orientées, pleine définition."""
+def _pixels(image, cadre, annule):
+    """Valeurs du fichier, orientées, pleine définition ; celles du cadre seul, s'il y en a un."""
     if not isinstance(image, zones.HorsMemoire):
-        return image.valeurs
+        if cadre is None:
+            return image.valeurs
+        x, y, largeur, hauteur = cadre
+        return image.valeurs[y:y + hauteur, x:x + largeur]
     plan = image.plans[0]
-    besoin = plan.largeur * plan.hauteur * plan.canaux * plan.dtype.itemsize
-    memoire.exiger(besoin * (2 if image.orientation != 1 else 1))
-    return orienter(plan.lire(image.fd, 0, 0, plan.largeur, plan.hauteur, annule), image.orientation)
+    x, y, largeur, hauteur = cadre or (0, 0, image.largeur, image.hauteur)
+    if cadre is not None and image.segment_trop_grand():
+        raise Echec(textes.BANDES_TROP_GRANDES)
+    memoire.exiger(image.besoin(cadre))
+    boite = image.boite_fichier(x, y, x + largeur, y + hauteur)
+    with _ouvert(image.chemin) as fd:
+        return orienter(plan.lire(fd, *boite, annule), image.orientation)
+
+
+@contextmanager
+def _ouvert(chemin):
+    fd = os.open(chemin, os.O_RDONLY)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def _inverses(courbes):
@@ -153,7 +172,7 @@ def profondeur(image, tons):
     return 16 if tons else image.bits_tableau
 
 
-def _champs(image, source, pose, reglages):
+def _champs(image, source, pose, reglages, rogne=False):
     """Ce que la page TIFF reçoit, hors pixels."""
     canaux = image.valeurs.shape[2]
     tiff = image.format == 'TIFF'
@@ -183,7 +202,7 @@ def _champs(image, source, pose, reglages):
         champs['resolutionunit'] = 2
 
     extratags = [(274, 3, 1, 1, True)]
-    for balise, (genre, nombre, valeur) in sorted(source.reprises().items()):
+    for balise, (genre, nombre, valeur) in sorted(source.reprises(rogne).items()):
         if genre == 2:
             valeur = valeur.rstrip(b'\0') + b'\0'
             nombre = len(valeur)
@@ -205,7 +224,7 @@ def _valeur(genre, nombre, octets):
     return valeurs[0] if len(valeurs) == 1 else valeurs
 
 
-def _sous_repertoires(f, source):
+def _sous_repertoires(f, source, rogne=False):
     """Ajoute EXIF et GPS en fin de fichier et écrit leur position dans le répertoire principal."""
     ordre, position, gros = balises.entete(f)
     if ordre != '<':
@@ -216,8 +235,8 @@ def _sous_repertoires(f, source):
     total = struct.unpack(f_nombre, f.read(f_compte))[0]
     table = f.read(total * pas)
     places = {struct.unpack_from('<H', table, k * pas)[0]: position + f_compte + k * pas for k in range(total)}
-    for balise, repertoire, laissees in ((balises.EXIF, source.exif, balises.EXIF_LAISSEES),
-                                         (balises.GPS, source.gps, ())):
+    exif = balises.EXIF_LAISSEES + (balises.EXIF_ROGNEES if rogne else ())
+    for balise, repertoire, laissees in ((balises.EXIF, source.exif, exif), (balises.GPS, source.gps, ())):
         if not repertoire:
             continue
         entrees = [(b, e) for b, e in sorted(repertoire.items()) if b not in laissees and e[0] <= 12]
@@ -296,23 +315,23 @@ def _ecrire(f, a, dtype, transformer, champs, icc, annule):
 
 
 # copie à ouverture rapide : tuiles et pyramide, écrites au fil de la lecture
-def _morceaux(image, pose, annule):
+def _morceaux(image, pose, cadre, annule):
     """((h, w, c) écrits, type, blocs de rangées dans l'ordre d'écriture)."""
     if isinstance(image, zones.HorsMemoire):
-        if image.empeche_copie(pose):
-            raise Echec(image.empeche_copie(pose))
+        if image.empeche_copie(pose, cadre):
+            raise Echec(image.empeche_copie(pose, cadre))
         plan = image.plans[0]
         travers = image.en_travers(pose)
         if not travers or plan.tuile:
-            return _lus(image, plan, pose, plan.sw if travers else plan.sh, annule)
-    a = poser(_pixels(image, annule), pose)
+            return _lus(image, plan, pose, plan.sw if travers else plan.sh, cadre, annule)
+    a = poser(_pixels(image, cadre, annule), pose)
     return a.shape, a.dtype, (a[y:y + TUILE] for y in range(0, len(a), TUILE))
 
 
-def _lus(image, plan, pose, pas, annule):
+def _lus(image, plan, pose, pas, cadre, annule):
     """Comme _morceaux, lu dans le fichier. pas : rangées d'un segment dans le sens de l'écriture."""
     p, _, r, s = pose
-    W, H = image.largeur, image.hauteur
+    x0, y0, W, H = cadre or (0, 0, image.largeur, image.hauteur)
     h, w = (H, W) if p else (W, H)
     haut = pas * math.ceil(TUILE / pas)    # des segments entiers, pour ne les décoder qu'une fois
     memoire.exiger(3 * min(haut, h) * w * plan.canaux * plan.dtype.itemsize)
@@ -321,20 +340,18 @@ def _lus(image, plan, pose, pas, annule):
         for y in range(0, h, haut):
             verifier(annule)
             fin = min(y + haut, h)
-            # la bande écrite, dans le repère affiché de l'image
+            # la bande écrite, dans le repère du cadre, affiché
             if p:
                 boite = (0, y, W, fin) if s == 1 else (0, H - fin, W, H - y)
             else:
                 boite = (y, 0, fin, H) if r == 1 else (W - fin, 0, W - y, H)
-            lu = plan.lire(fd, *image.boite_fichier(*boite), annule)
+            g, t, d, b = boite
+            lu = plan.lire(fd, *image.boite_fichier(x0 + g, y0 + t, x0 + d, y0 + b), annule)
             yield poser(orienter(lu, image.orientation), pose)
 
     def ouverts():
-        fd = os.open(image.chemin, os.O_RDONLY)
-        try:
+        with _ouvert(image.chemin) as fd:
             yield from blocs(fd)
-        finally:
-            os.close(fd)
 
     return (h, w, plan.canaux), plan.dtype, ouverts()
 
@@ -558,11 +575,13 @@ def _placer(provisoire, destination):
         raise
 
 
-def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapide=False, avancer=None):
+def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapide=False, avancer=None,
+                cadre=None):
     """Écrit la copie TIFF de `image` sous `destination`, qui ne doit pas exister.
 
     pose : rotation et retournement à reporter ; reglages : tons à recalculer, ou None.
     rapide : TIFF en tuiles avec pyramide, écrit morceau par morceau ; avancer(part faite) le suit.
+    cadre : partie gardée, (x, y, largeur, hauteur) en pixels de l'image avant la pose (voir cadre.py), ou None.
     Lève Echec (cause à afficher) ou Annule ; dans les deux cas, aucun fichier ne reste.
     """
     destination = os.path.abspath(destination)
@@ -580,6 +599,12 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
         if existe(destination):
             raise Echec(textes.NOM_PRIS)
         calculee = getattr(image, 'calculee', False)
+        if cadre is not None:
+            if calculee:
+                raise Echec(textes.ROGNAGE_RTI)
+            cadre = cadres.Cadre(*map(int, cadre))
+            if not cadres.valable(cadre, image.largeur, image.hauteur):
+                raise Echec(textes.ROGNAGE_HORS)
         if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
             image = image.figer()
         try:
@@ -588,16 +613,16 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
             raise Echec(textes.METADONNEES) from None
         # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
         icc = source.icc or image.profil.octets or None
-        champs, inverse = _champs(image, source, pose, reglages)
+        champs, inverse = _champs(image, source, pose, reglages, cadre is not None)
         transformer = None
         if reglages is not None:
             assoc = champs.get('extrasamples') == [1]
             transformer = tonalite(image, reglages, inverse, assoc)
         dossier, nom = os.path.split(destination)
         if rapide:
-            forme, dtype, blocs = _morceaux(image, pose, annule)
+            forme, dtype, blocs = _morceaux(image, pose, cadre, annule)
         else:
-            a = poser(_pixels(image, annule), pose)
+            a = poser(_pixels(image, cadre, annule), pose)
             dtype = a.dtype
         dtype = dtype if transformer is None else np.dtype(np.uint16)
         if rapide:
@@ -613,7 +638,7 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
                                                     inverse, icc, annule, avancer)
             else:
                 formes, sommes = [a.shape], [_ecrire(f, a, dtype, transformer, champs, icc, annule)]
-            _sous_repertoires(f, source)
+            _sous_repertoires(f, source, cadre is not None)
             f.flush()
             os.fsync(f.fileno())
         _verifier_copie(provisoire, formes, dtype, icc, sommes, annule, avancer)
