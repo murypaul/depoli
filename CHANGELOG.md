@@ -4,6 +4,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+## [1.3.0] - 2026-12-29
+
 ### Ajouté
 
 - « Rogner » (X) : un cadre sur l'image, puis « Enregistrer une copie » n'écrit que cette partie, valeurs inchangées.
@@ -82,7 +84,8 @@ Première version publiée.
 - Copies : TIFF, avec ou sans réglages, en tuiles avec pyramide (au-delà de 3,9 Go, darktable ne les lit pas) ; vue dans le presse-papiers ; « Ouvrir avec… ».
 - Installation sans droits d'administration, recherche de mise à jour à la demande.
 
-[Non publié]: https://github.com/murypaul/depoli/compare/v1.2.0...HEAD
+[Non publié]: https://github.com/murypaul/depoli/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/murypaul/depoli/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/murypaul/depoli/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/murypaul/depoli/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/murypaul/depoli/releases/tag/v1.0.0

@@ -32,7 +32,7 @@ Ce que l'écran ne montre pas tel quel est écrit dans la barre d'état :
 
 La copie d'un TIFF, EXR ou FITS flottant, signé ou de 32 bits garde ses valeurs ; les cartes d'en-tête d'un FITS ou d'un EXR n'y sont pas reprises. Elle n'est pas proposée pour un brut, un SVG, un XCF, une palette, le CMJN, le Lab, un FITS mis à l'échelle, un EXR montré en partie, ni un PSD avec transparence.
 
-Non gérés : images HDR en courbe PQ ou HLG, développement des bruts, XCF à groupes ou à autres modes de fusion, FITS compressé, EXR à plusieurs parties ou profond, PDF. Un message indique la cause.
+Non gérés : images HDR en courbe PQ ou HLG, développement des bruts, XCF à groupes ou à autres modes de fusion, lames SVS en JPEG 2000 YCbCr, FITS compressé, EXR à plusieurs parties ou profond, PDF. Un message indique la cause.
 
 ## Affichage
 
