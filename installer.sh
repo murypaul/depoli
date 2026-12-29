@@ -3,7 +3,8 @@
 #   ./installer.sh             installe ou met à jour
 #   ./installer.sh --retirer   liste ce qui a été posé, sans rien supprimer
 # Dossier : DEPOLI_APP, sinon celui de l'installation en place, sinon ~/.local/share/depoli.
-# Ne change pas les associations de fichiers. Ne supprime aucun dossier.
+# Ne change pas les associations choisies par l'opérateur ; un type sans choix peut passer à Dépoli.
+# Ne supprime aucun dossier.
 #
 # Dossier d'installation : versions/<n>/ (code/, env), environnements/ (Python et dépendances,
 # partagé tant qu'elles ne changent pas), courante -> versions/<n>. La nouvelle version est

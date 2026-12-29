@@ -115,7 +115,7 @@ cd depoli
 
 Sans git : télécharger `depoli-X.Y.Z.tar.gz` dans la [dernière version](https://github.com/murypaul/depoli/releases/latest), décompresser, puis lancer `./installer.sh`.
 
-Si un paquet du système manque, le script s'arrête et donne la commande pour l'installer. La visionneuse par défaut ne change pas.
+Si un paquet du système manque, le script s'arrête et donne la commande pour l'installer. Les applications par défaut déjà choisies ne changent pas ; un type de fichier sans choix peut s'ouvrir avec Dépoli.
 
 Dossier : `~/.local/share/depoli`, ou celui de la variable `DEPOLI_APP`.
 
