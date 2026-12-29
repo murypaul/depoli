@@ -60,7 +60,7 @@ def decoder(tif, couleurs_de, annule):
     """Comme formats.decoder, huit éléments : le dernier dit les valeurs du fichier, ou None.
 
     couleurs_de(page) : (canaux de couleur, alpha)."""
-    from depoli.lecture.formats import en_tete
+    from depoli.lecture.formats import canaux_montres, en_tete
 
     page = tif.pages.first
     _controler(page)
@@ -73,6 +73,8 @@ def decoder(tif, couleurs_de, annule):
     a = _lire(page)[:, :, :couleurs + bool(alpha)]
     a = np.ascontiguousarray(a)
     orientation, icc, genre = en_tete(page)
+    if mention := canaux_montres(page, couleurs + bool(alpha)):
+        genre = (*genre, mention)
     inverse = photo == 'MINISWHITE'
     nom_icc = _nom(icc)
     origine = None

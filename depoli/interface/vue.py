@@ -414,7 +414,11 @@ class Vue(QWidget):
         return min(self._zoom_entier(c) for c in ((0, 1) if self.cale else (k,)))
 
     def _zoom_entier(self, k):
-        return zoom_entier(*self.dims(k), self.volet(k)[1], self.taille()[1], MARGE * self.devicePixelRatioF())
+        (w, h), L, H = self.dims(k), self.volet(k)[1], self.taille()[1]
+        marge = MARGE * self.devicePixelRatioF()
+        if self.images[k].vectoriel:    # un dessin s'agrandit jusqu'à la fenêtre, sans rien perdre
+            return max(min((L - marge) / w, (H - marge) / h), 1 / max(w, h))
+        return zoom_entier(w, h, L, H, marge)
 
     def cible(self, pose):
         """Le plus grand affichage d'une image entière sous la pose `pose` : la vue sur tout son écran."""
@@ -521,7 +525,7 @@ class Vue(QWidget):
         """Zoom, position et réglages sont conservés ; `reinitialiser` les oublie."""
         k = self.actif if k is None else k
         self._remplacer(k, image, '', None)
-        if isinstance(image, zones.ImageZones):
+        if isinstance(image, zones.ImageZones) or image is not None and image.vectoriel:
             image.lecteur = self.lecteur
         self.actualiser()
 
@@ -676,7 +680,8 @@ class Vue(QWidget):
                 pos = None
             else:
                 k = vise
-        z = min(max(self.zoom(k) * facteur, self.zoom_ajuste(k) / 4), ZOOM_MAXI)
+        maxi = ZOOM_MAXI * (max(1.0, self.zoom_ajuste(k)) if self.images[k].vectoriel else 1)
+        z = min(max(self.zoom(k) * facteur, self.zoom_ajuste(k) / 4), maxi)
         if pos is None:
             self._placer(z, *self.centre())
             return
@@ -924,7 +929,8 @@ class Vue(QWidget):
         if tampon is None or not (0 <= by < tampon.shape[0] and 0 <= bx < tampon.shape[1]):
             return None
         x, y = image.coordonnees_fichier(*p)
-        return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef,
+        return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff,
+                'appareil': bool(image.apercu_appareil),
                 'calcule': calcule, 'noms': image.origine.noms if image.origine else ()}
 
     def _signaler(self):

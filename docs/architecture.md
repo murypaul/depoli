@@ -44,7 +44,10 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `tiff_valeurs.py` | TIFF à palette, CMJN, Lab ou d'une profondeur autre que 8 et 16 bits : lu en entier |
 | `etalement.py`, `conversion.py`, `origine.py` | valeurs étalées sur 16 bits ; CMJN et Lab vers sRGB ; valeurs du fichier gardées à part |
 | `bmp.py` | décodeur BMP : palettes, champs de bits, RLE ; un alpha n'est lu que s'il est déclaré |
-| `nef.py` | aperçu JPEG intégré d'un NEF |
+| `bruts.py` | aperçu JPEG intégré des bruts : structures TIFF, boîtes d'un CR3, en-tête RAF |
+| `science.py` | EXR (libopenexr) et FITS |
+| `retouche.py` | PSD et PSB aplatis ; XCF en mode normal, composé ici |
+| `vectoriel.py` | SVG réécrit sans référence externe, puis tracé par zones à l'échelle de l'écran dans le fil `Lecteur` |
 | `segments.py` | TIFF bande par bande ou tuile par tuile |
 | `zones.py` | TIFF dont les valeurs restent dans le fichier : `HorsMemoire`, `ImageZones`, fil `Lecteur`, parcours du fichier |
 | `charge.py` | image décodée (`Charge`), pyramide, profil |
@@ -70,6 +73,10 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
 
 Les icônes de l'application sont dans `depoli/icones/`, dessinées par `outils/icones.py`.
+
+Les lames SVS et NDPI passent par `formats.lame` : leurs niveaux sont des pages ordinaires, et elles se lisent par zones au-delà de 4096 pixels.
+
+Un SVG (`vectoriel.Vectoriel`) n'a pas de valeurs : `source()` rend le dessin entier réduit en attendant que sa zone visible, tracée à l'échelle exacte, arrive du fil des lectures. QtSvg ne reçoit que la réécriture d'`assainir`, sans référence à un fichier ou au réseau.
 
 ## Du fichier à l'écran
 

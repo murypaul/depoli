@@ -45,9 +45,11 @@ def empeche(image):
     """Cause qui interdit la copie de cette image, ou ''."""
     if image is None or image.apercu:
         return textes.COPIE_ATTENDRE
+    if image.vectoriel:
+        return textes.COPIE_DESSIN
     if image.origine and image.origine.copie:
         return image.origine.copie
-    return textes.COPIE_NEF if image.nef else ''
+    return textes.COPIE_APERCU.format(image.apercu_appareil) if image.apercu_appareil else ''
 
 
 def tons_possibles(image):
@@ -638,7 +640,7 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
         # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
         icc = source.icc or image.profil.octets or None
         if image.origine:    # les valeurs du fichier, pas la copie étalée ; son profil, tel quel
-            icc = source.icc
+            icc = source.icc or image.origine.icc
             image = replace(image, valeurs=image.origine.valeurs, origine=None)
         champs, inverse = _champs(image, source, pose, reglages, cadre is not None)
         transformer = None

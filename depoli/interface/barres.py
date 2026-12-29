@@ -252,8 +252,8 @@ class BarreEtat(QWidget):
                 texte = textes.PIXEL_RVB.format(p['x'], p['y'], *v[:3])
         if alpha:
             texte += textes.ALPHA.format(v[-1])
-        if p['nef']:
-            texte = textes.PIXEL_NEF.format(texte)
+        if p['appareil']:
+            texte = textes.PIXEL_APERCU.format(texte)
         if p['calcule']:
             texte = textes.PIXEL_CALCULE.format(texte)
         self.pixel.setText(texte)
@@ -279,8 +279,11 @@ class BarreEtat(QWidget):
             mentions.append(textes.APERCU)
         if any(e[0] for e in etats):
             mentions.append(textes.LECTURE)
-        if any(x.nef for x in montrees):
-            mentions.append(textes.APERCU_NEF)
+        for x in montrees:
+            if x.apercu_appareil:
+                mentions.append(textes.APERCU_DIMENSIONS.format(x.largeur, x.hauteur, *x.brut) if x.brut
+                                else textes.APERCU_APPAREIL)
+        mentions += [x.mention for x in montrees if x.mention]
         mentions += [x.origine.mention for x in montrees if x.origine]
         if i is None:
             self.dimensions.setText('')
@@ -292,7 +295,7 @@ class BarreEtat(QWidget):
             self.dimensions.setText(f'{i.largeur} × {i.hauteur}, {i.dire_profondeur()}')
             self.pages.setText(textes.PAGES.format(i.pages) if i.pages > 1 else '')
             converti = i.origine is not None and i.origine.converti
-            self.profil.dire('' if i.sans_profil or converti else i.profil.nom)
+            self.profil.dire('' if i.sans_profil or converti or i.vectoriel else i.profil.nom)
             if i.sans_profil and not (i.origine and i.origine.profil):
                 mentions.append(textes.SANS_PROFIL)
         rendus = {vue.aides[k].rendu_rti for k in vue.cotes_rti()}
@@ -315,7 +318,7 @@ class BarreEtat(QWidget):
     def _legende(vue):
         """Sens des couleurs des zones écrêtées, ou pourquoi elles manquent."""
         cotes = [k for k in vue.cotes() if vue.aides[k].ecretage and vue.images[k] is not None
-                 and not vue.images[k].origine]
+                 and not vue.images[k].origine and not vue.images[k].vectoriel]
         affichees = [vue.images[k] for k in cotes if not isinstance(vue.images[k], rti.Rti)]
         if not affichees:
             return textes.ECRETEES_RTI if cotes else ''

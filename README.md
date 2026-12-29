@@ -14,20 +14,25 @@ Les fichiers ouverts ne sont pas modifiés, sauf à la demande pour « Accélér
 - WebP, AVIF, JPEG XL, JPEG 2000 (jp2, j2k, jpx, j2c) et GIF.
 - HEIC et HEIF, 8, 10 et 12 bits : image principale.
 - BMP, TGA, PCX, PBM, PGM, PPM et ICO (la plus grande image).
-- NEF : aperçu JPEG intégré.
+- Bruts DNG, NEF, ARW, CR2, CR3, RAF, ORF et RW2 : l'aperçu JPEG que l'appareil a mis dans le fichier, sans développement. Ses dimensions sont dites quand elles diffèrent de celles du brut.
+- EXR (flottants 16 et 32 bits, lu comme lumière linéaire) et FITS (image non compressée, BZERO et BSCALE, première ligne en bas).
+- PSD et PSB : l'image aplatie enregistrée dans le fichier. XCF : calques en mode normal, composés par Dépoli.
+- SVG et SVGZ : dessin retracé à chaque zoom, sans accès au réseau ni à d'autres fichiers.
+- Lames SVS et NDPI : par zones, avec les niveaux du fichier.
 - RTI : PTM, HSH et Relight.
 
 Un fichier se reconnaît à son contenu, sauf le TGA, à son extension. D'une animation ou d'un fichier à plusieurs images, seule la première est montrée, et leur nombre est dit.
 
 Ce que l'écran ne montre pas tel quel est écrit dans la barre d'état :
 
-- valeurs flottantes, signées ou de 32 bits : affichées de 0 à 1 si toutes y tiennent, sinon du minimum au maximum ; NaN et infinis à part. Le pointeur et la pipette lisent les valeurs du fichier ;
+- valeurs flottantes, signées ou de 32 bits (TIFF, EXR, FITS, PSD) : affichées de 0 à 1 si toutes y tiennent, sinon du minimum au maximum ; NaN et infinis à part. Le pointeur et la pipette lisent les valeurs du fichier ;
 - CMJN : converti par son profil, sinon par une conversion simple ; Lab : converti en sRGB ;
+- aperçu d'un brut ; canaux ou calques d'un fichier qui ne sont pas montrés ; transparence d'un PSD, montrée sur blanc ; références externes d'un SVG, ignorées ;
 - ni histogramme ni zones écrêtées pour ces images. La différence de deux étalements différents est refusée.
 
-La copie d'un TIFF flottant, signé ou de 32 bits garde ses valeurs. Elle n'est pas proposée pour une palette TIFF, le CMJN et le Lab.
+La copie d'un TIFF, EXR ou FITS flottant, signé ou de 32 bits garde ses valeurs ; les cartes d'en-tête d'un FITS ou d'un EXR n'y sont pas reprises. Elle n'est pas proposée pour un brut, un SVG, un XCF, une palette, le CMJN, le Lab, un FITS mis à l'échelle, un EXR montré en partie, ni un PSD avec transparence.
 
-Non gérés : images HDR en courbe PQ ou HLG (AVIF, JPEG XL), bruts d'appareil autres que le NEF, PSD, XCF, SVG, PDF, EXR, FITS. Un message indique la cause.
+Non gérés : images HDR en courbe PQ ou HLG, développement des bruts, XCF à groupes ou à autres modes de fusion, FITS compressé, EXR à plusieurs parties ou profond, PDF. Un message indique la cause.
 
 ## Affichage
 
@@ -75,7 +80,7 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 ## Copies
 
 - Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage. Tons recalculés : écrite en 16 bits.
-- Rogner (X) : un cadre tracé sur l'image, réglable à la souris, aux flèches ou en pixels. La copie ne garde que cette partie, sans changer les valeurs, avec le profil, la résolution et les métadonnées ; dimensions, repères et vignettes de l'image entière sont retirés. Espace + glisser déplace la vue. Non proposé en comparaison, ni pour un RTI ou un NEF.
+- Rogner (X) : un cadre tracé sur l'image, réglable à la souris, aux flèches ou en pixels. La copie ne garde que cette partie, sans changer les valeurs, avec le profil, la résolution et les métadonnées ; dimensions, repères et vignettes de l'image entière sont retirés. Espace + glisser déplace la vue. Non proposé en comparaison, ni pour un RTI, un brut ou un SVG.
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.
 

@@ -44,6 +44,8 @@ def releve(vue):
     image = vue.images[k]
     if isinstance(image, rti.Rti):
         return textes.PIPETTE_RTI, False
+    if image.vectoriel:
+        return textes.PIPETTE_DESSIN, False
     if image.origine and not image.origine.mesure:
         return textes.PIPETTE_PALETTE, False
     x0, y0, x1, y1 = vue.zone_visee(k, i, j)
@@ -70,8 +72,8 @@ def releve(vue):
         lignes.append(textes.SRGB_SUPPOSE)
     if m.alpha:
         lignes.append(textes.ALPHA_EXCLU)
-    if image.nef:
-        lignes.append(textes.APERCU_NEF)
+    if image.apercu_appareil:
+        lignes.append(textes.APERCU_APPAREIL)
     return '\n'.join(lignes), True
 
 

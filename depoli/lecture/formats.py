@@ -12,11 +12,15 @@ import numpy as np
 from PIL import Image
 
 from depoli import couleur, noyau, systeme, textes
-from depoli.lecture import anciens, bmp, conversion, courants, memoire, tiff_valeurs
+from depoli.lecture import anciens, bmp, conversion, courants, memoire, retouche, science, tiff_valeurs
 from depoli.lecture.erreurs import Illisible, verifier
 from depoli.lecture.origine import Origine
 
 SIGNATURES_TIFF = (b'II*\0', b'MM\0*', b'II+\0', b'MM\0+')
+
+
+class Brut(Illisible):
+    """Un brut d'appareil : bruts.py le lit par son aperçu."""
 
 
 class Flux(io.BytesIO):
@@ -58,7 +62,7 @@ def refuser_brut(tif):
     tif.filehandle.seek(8)
     if (tif.filehandle.read(4) == CR2 or premiere.tags.valueof(50706) is not None
             or any(p.tags.valueof(262) in _BRUTS for p in [premiere, *sous, *suivantes])):
-        raise Illisible(textes.BRUT)
+        raise Brut(textes.SANS_APERCU.format('Brut'))
     plus_grandes = sous + (suivantes if premiere.is_reduced else [])
     aire = premiere.imagewidth * premiere.imagelength
     grande = max(plus_grandes, key=lambda p: p.imagewidth * p.imagelength, default=None)
@@ -103,9 +107,17 @@ def _motif(page):
     return textes.PROFONDEUR.format(page.bitspersample)
 
 
+def canaux_montres(page, canaux):
+    """Mention d'un TIFF dont des canaux supplémentaires ne sont pas montrés, ou ''."""
+    total = page.samplesperpixel
+    return textes.CANAUX_MONTRES.format(canaux, total) if total > canaux else ''
+
+
 def controler(page, fin):
     """(couleurs, alpha) d'une page qui s'affiche telle quelle ; lève Illisible sinon, ou si elle est incomplète."""
     photo = page.photometric.name
+    if page.compression == 33003:    # JPEG 2000 d'Aperio en YCbCr : le décodeur ne convertit pas
+        raise Illisible(textes.APERIO_YCBC)
     if tiff_valeurs.concerne(page):
         raise Illisible(_motif(page))
     jpeg = page.compression.name in ('JPEG', 'OJPEG')
@@ -141,15 +153,38 @@ class ParZones(Exception):
     """L'image dépasse le budget : elle se lit par son chemin."""
 
 
+LAME_PETITE = 4096    # plus grand côté d'une lame lue en entier ; au-delà, par zones
+
+
+def lame(tif):
+    """« SVS », « NDPI » (lames numérisées, dont les niveaux sont des pages ordinaires) ou ''."""
+    page = tif.pages.first
+    if page.is_ndpi:
+        return 'NDPI'
+    return 'SVS' if page.is_tiled and page.description.startswith('Aperio') else ''
+
+
+def _niveaux_de_lame(tif, genre):
+    """Pages qui sont des niveaux : ni l'étiquette, ni la vue d'ensemble, ni les autres plans focaux."""
+    if genre == 'SVS':    # la vignette, l'étiquette et la vue d'ensemble sont en bandes
+        return [p for p in tif.pages[1:] if p.is_tiled]
+    return [p for p in tif.pages[1:] if (p.tags.valueof(65421) or 0) > 0 and not p.tags.valueof(65424)]
+
+
 def niveaux_fichier(tif):
-    """{m : page réduite 2^m fois} des pyramides en SubIFD ou en pages « reduced »."""
+    """{m : page réduite 2^m fois} des pyramides en SubIFD ou en pages « reduced », et des lames."""
     plein = tif.pages.first
-    candidates = [*(plein.pages or ()), *(p for p in tif.pages[1:] if p.is_reduced)]
+    genre = lame(tif)
+    if genre:
+        candidates = _niveaux_de_lame(tif, genre)
+    else:
+        candidates = [*(plein.pages or ()), *(p for p in tif.pages[1:] if p.is_reduced)]
+    ecart = 2 if genre else 0    # les côtés d'une lame ne sont pas toujours divisés au plus juste
     niveaux = {}
     for page in candidates:
         m = round(math.log2(plein.imagewidth / max(page.imagewidth, 1)))
         tailles = ((plein.imagewidth, page.imagewidth), (plein.imagelength, page.imagelength))
-        if (m >= 1 and m not in niveaux and all(q in (p >> m, -(-p >> m)) for p, q in tailles)
+        if (m >= 1 and m not in niveaux and all((p >> m) - ecart <= q <= -(-p >> m) + ecart for p, q in tailles)
                 and page.samplesperpixel == plein.samplesperpixel and page.bitspersample == plein.bitspersample
                 and page.photometric == plein.photometric and page.planarconfig == plein.planarconfig):
             niveaux[m] = page
@@ -165,6 +200,8 @@ def zonable(tif, taille, annule):
     page = tif.pages.first
     couleurs, alpha = controler(page, taille)
     besoin = memoire.besoin(page.imagewidth, page.imagelength, couleurs + bool(alpha), page.bitspersample // 8)
+    if lame(tif):
+        return decoupee(page) and max(page.imagewidth, page.imagelength) > LAME_PETITE
     return (decoupee(page) and (page.is_tiled or bool(niveaux_fichier(tif)))
             and besoin > min(budget(annule), systeme.memoire_disponible() - memoire.RESERVE))
 
@@ -174,7 +211,7 @@ def _tiff(flux, annule):
     import tifffile
 
     with tifffile.TiffFile(flux) as tif:
-        pages = len(tif.pages)
+        pages = 1 if lame(tif) else len(tif.pages)    # niveaux, étiquette : pas des pages à feuilleter
         page = tif.pages.first
         fin = flux.seek(0, os.SEEK_END)
         if speciale(tif, fin):
@@ -194,20 +231,24 @@ def _tiff(flux, annule):
             a = a[0, 0]
         a = np.ascontiguousarray(a[:, :, :couleurs + bool(alpha)], a.dtype.newbyteorder('='))
         orientation, profil, infos = en_tete(page)
+        if mention := canaux_montres(page, a.shape[2]):
+            infos = (*infos, mention)
         return a, orientation, profil, pages, alpha, page.photometric.name == 'MINISWHITE', infos
 
 
-def _images_png(donnees):
-    """Nombre d'images d'un APNG, 1 pour un PNG."""
-    debut = 8
+def _entete_png(donnees):
+    """(nombre d'images d'un APNG, 1 pour un PNG ; contenu du bloc cICP, ou None)."""
+    debut, images, cicp = 8, 1, None
     while debut + 8 <= len(donnees):
         taille, genre = struct.unpack_from('>I4s', donnees, debut)
         if genre == b'IDAT':
             break
         if genre == b'acTL' and taille >= 8:
-            return max(struct.unpack_from('>I', donnees, debut + 8)[0], 1)
+            images = max(struct.unpack_from('>I', donnees, debut + 8)[0], 1)
+        if genre == b'cICP' and taille >= 4:
+            cicp = bytes(donnees[debut + 8:debut + 12])
         debut += taille + 12
-    return 1
+    return images, cicp
 
 
 def _png(donnees, flux, annule):
@@ -224,7 +265,11 @@ def _png(donnees, flux, annule):
         # Pillow ne rend « dpi » d'un PNG que si le bloc pHYs est en mètres
         dpi = im.info.get('dpi')
         resolution = _resolution(*dpi, 1) if dpi else None
-    images = _images_png(donnees)
+    images, cicp = _entete_png(donnees)
+    courants._refuser_hdr(cicp and cicp[1], None if cicp else profil)    # cICP prime sur le profil
+    if cicp:    # P3 ou sRGB déclaré par ses numéros
+        declare = couleur.profil_nclx({'color_primaries': cicp[0], 'transfer_characteristics': cicp[1]})
+        profil = declare if isinstance(declare, couleur.Profil) else profil
     profondeur, genre = donnees[24], donnees[25]
     a = imagecodecs.png_decode(bytes(donnees))
     if profondeur == 1 and genre == 0 and a.max(initial=0) == 1:
@@ -291,6 +336,14 @@ def _complet(donnees):
     return debut == len(donnees)
 
 
+def _refuser_hdr_heif(donnees, icc, nclx):
+    """PQ ou HLG, dit par la bibliothèque, par une boîte colr de l'image principale ou par son profil."""
+    courants._refuser_hdr(nclx and nclx.get('transfer_characteristics'), icc)
+    for genre, v in courants._proprietes(donnees)[0]:
+        if genre == b'colr' and v[:4] == b'nclx' and len(v) >= 8:
+            courants._refuser_hdr(struct.unpack_from('>H', v, 6)[0])
+
+
 def _heif(donnees, annule):
     """Image principale. La bibliothèque applique irot, imir et le recadrage du fichier : l'orientation de l'EXIF,
     qui les redit, n'est pas appliquée. 10 et 12 bits : étendus sur 16 bits, le maximum restant le maximum."""
@@ -322,6 +375,7 @@ def _heif(donnees, annule):
         a |= a >> profondeur
     profil = image.info.get('icc_profile')
     nclx = image.info.get('nclx_profile')
+    _refuser_hdr_heif(donnees, profil, nclx)
     if not profil and nclx:
         profil = couleur.profil_nclx(nclx)
         if a.shape[2] <= 2 and isinstance(profil, couleur.Profil):
@@ -334,6 +388,11 @@ def _heif(donnees, annule):
 def decoder(donnees, annule, chemin=''):
     """La famille se reconnaît au contenu ; `chemin` ne sert qu'au TGA, qui n'a pas de signature."""
     tete = bytes(donnees[:32])
+    for signature, famille in ((science.EXR, 'exr'), (science.FITS, 'fits')):
+        if tete.startswith(signature):
+            return science.decoder(famille, donnees, annule)
+    if tete[:4] == retouche.PSD or tete.startswith(retouche.XCF):
+        return retouche.decoder(donnees, annule)
     famille = courants.reconnaitre(tete)
     if famille:
         if not _complet_boites(famille, donnees):

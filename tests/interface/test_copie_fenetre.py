@@ -168,13 +168,13 @@ def test_indisponible(ecrire, qtbot, fenetre, tmp_path):
     source = ecrire('a.tif', fabrique.hasard(40, 50))
     w = fenetre(source)
     image = w.vue.image
-    for champ, valeur in (('nef', True), ('apercu', (2, 2))):
+    for champ, valeur in (('apercu_appareil', 'NEF'), ('apercu', (2, 2))):
         setattr(image, champ, valeur)
         w._etat_outils()
         assert not w.copies.possible() and not entree(w).isEnabled() and not w.flottants.b_copie.isEnabled()
         with pytest.raises(copie.Echec):
             copie.enregistrer(image, tmp_path / 'c.tif')
-        setattr(image, champ, False if champ == 'nef' else None)
+        setattr(image, champ, '' if champ == 'apercu_appareil' else None)
     assert entree(w).isEnabled() and fichiers_de(tmp_path) == ['a.tif']
 
 

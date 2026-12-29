@@ -13,10 +13,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 - CMJN (TIFF et JPEG) et Lab, convertis pour l'écran.
 - PNG 1 bit.
 - La navigation du dossier prend aussi btf, tf8, jpe, jfif et apng.
+- Bruts DNG, CR2, CR3, ARW, RAF, ORF et RW2 : aperçu de l'appareil, comme le NEF, avec ses dimensions si elles diffèrent du brut.
+- EXR et FITS.
+- PSD et PSB (image aplatie), XCF en mode normal.
+- SVG et SVGZ, retracés à chaque zoom, sans accès au réseau ni à d'autres fichiers.
+- Lames SVS et NDPI, par zones, avec les niveaux du fichier.
+
+### Modifié
+
+- NEF : le plus grand aperçu est montré même s'il est plus petit que le brut, avec les deux dimensions.
 
 ### Corrigé
 
-- DNG et autres bruts bâtis sur TIFF : la vignette de la première page s'ouvrait à la place de l'image, sans le dire. Ils sont refusés avec un message.
+- PNG et HEIF en courbe PQ ou HLG : refusés avec un message, au lieu d'être montrés avec une courbe ordinaire.
+- JPEG XL à pertes d'un profil large : les couleurs transposées en BT.2100 sont dites.
+- TIFF à canaux supplémentaires : le nombre de canaux montrés est dit.
+- DNG et autres bruts bâtis sur TIFF : la vignette de la première page s'ouvrait à la place de l'image, sans le dire.
 - APNG : le nombre d'images est dit.
 - AVIF : « Format non géré » ou ouverture, au lieu de « Fichier défectueux ».
 

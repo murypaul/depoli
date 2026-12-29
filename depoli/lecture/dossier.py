@@ -8,8 +8,11 @@ from depoli.remplacement import GARDE, SUFFIXE_PARTIEL
 EXTENSIONS_RTI = ('.ptm', '.rti', '.hsh')
 EXTENSIONS_COURANTES = ('.webp', '.avif', '.jxl', '.gif', '.jp2', '.j2k', '.jpx', '.j2c')
 EXTENSIONS_ANCIENNES = ('.tga', '.pcx', '.ppm', '.pgm', '.pbm', '.ico')
+EXTENSIONS_BRUTES = ('.nef', '.dng', '.cr2', '.cr3', '.arw', '.raf', '.orf', '.rw2')
+EXTENSIONS_SCIENCE = ('.exr', '.fits', '.fit', '.fts', '.svs', '.ndpi', '.psd', '.psb', '.xcf', '.svg', '.svgz')
 EXTENSIONS = ('.tif', '.tiff', '.btf', '.tf8', '.jpg', '.jpeg', '.jpe', '.jfif', '.png', '.apng', '.heic', '.heif',
-              '.bmp', '.nef', *EXTENSIONS_COURANTES, *EXTENSIONS_ANCIENNES, *EXTENSIONS_RTI)
+              '.bmp', *EXTENSIONS_BRUTES, *EXTENSIONS_COURANTES, *EXTENSIONS_ANCIENNES, *EXTENSIONS_SCIENCE,
+              *EXTENSIONS_RTI)
 INFO = 'info.json'    # un RTI Relight : le dossier entier, ouvert par ce fichier
 
 

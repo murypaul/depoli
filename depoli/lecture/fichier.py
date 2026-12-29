@@ -6,7 +6,7 @@ from typing import NamedTuple
 from PIL import Image
 
 from depoli import noyau, systeme, textes
-from depoli.lecture import dossier, formats, memoire, nef, rti_fichiers, segments, tiff_valeurs, zones
+from depoli.lecture import bruts, dossier, formats, memoire, rti_fichiers, segments, tiff_valeurs, vectoriel, zones
 from depoli.lecture.charge import Charge, construire, preparer_couleur
 from depoli.lecture.erreurs import Annule, Illisible, TropGrand, verifier
 from depoli.orientation import couchee, orienter, valide
@@ -84,16 +84,19 @@ def _entete(tif, chemin, etat):
     orientation, profil, genre = formats.en_tete(page)
     orientation = valide(orientation)
     plans = {0: segments.Plan(page, canaux)}
+    genre_lame = formats.lame(tif)
     for m, reduite in sorted(formats.niveaux_fichier(tif).items()):
-        if formats.decoupee(reduite):
+        # un niveau de lame en une seule bande se lit d'un bloc s'il est petit
+        if formats.decoupee(reduite) or genre_lame and reduite.imagewidth * reduite.imagelength <= 64_000_000:
             formats.controler(reduite, etat.st_size)
             plans[m] = segments.Plan(reduite, canaux)
     format_, compression, resolution = genre
+    format_ = genre_lame or format_
     if resolution and couchee(orientation):
         resolution = resolution[::-1]
-    champs = dict(orientation=orientation, pages=len(tif.pages), premul=alpha == 1,
+    champs = dict(orientation=orientation, pages=1 if genre_lame else len(tif.pages), premul=alpha == 1,
                   signature=(etat.st_mtime_ns, etat.st_size), format=format_, compression=compression,
-                  resolution=resolution)
+                  resolution=resolution, mention=formats.canaux_montres(page, canaux))
     return Entete(chemin, etat.st_size, plans, profil, alpha, page.photometric.name == 'MINISWHITE', genre, champs)
 
 
@@ -121,7 +124,10 @@ def decrire(chemin):
         if f.read(4) not in formats.SIGNATURES_TIFF:
             return None, None
     with tifffile.TiffFile(chemin) as tif:
-        if formats.speciale(tif, etat.st_size):    # ni aperçu ni lecture par zones
+        try:
+            if formats.speciale(tif, etat.st_size):    # ni aperçu ni lecture par zones
+                return None, None
+        except formats.Brut:
             return None, None
         entete = _entete(tif, chemin, etat)
     return entete, _sorte(entete.plans)
@@ -175,7 +181,8 @@ def _tiff_direct(chemin, annule):
         a = plein.lire(fd, 0, 0, plein.largeur, plein.hauteur, annule)
     finally:
         os.close(fd)
-    return construire(chemin, a, orientation, profil, champs['pages'], entete.alpha, inverse, entete.genre,
+    genre = (champs['format'], *entete.genre[1:], *((champs['mention'],) if champs['mention'] else ()))
+    return construire(chemin, a, orientation, profil, champs['pages'], entete.alpha, inverse, genre,
                       champs['signature'], annule)
 
 
@@ -202,12 +209,22 @@ def _lire(chemin, annule):
         return rti_fichiers.charger(chemin, annule)
     if chemin.lower().endswith('.relight'):
         raise Illisible(textes.PROJET_RELIGHT)
-    if chemin.lower().endswith('.nef'):
-        return nef.lire(chemin, annule)
     with open(chemin, 'rb') as f:
-        tete = f.read(4)
+        entete = f.read(32)
         taille = os.fstat(f.fileno()).st_size
-    if taille >= DIRECT and tete in formats.SIGNATURES_TIFF:
+    if vectoriel.reconnaitre(entete, chemin):
+        return vectoriel.lire(chemin, annule)
+    if bruts.reconnaitre(entete, chemin):
+        return bruts.lire(chemin, annule)
+    try:
+        return _lire_image(chemin, entete[:4], taille, annule)
+    except formats.Brut:    # un brut sous un autre nom
+        return bruts.lire(chemin, annule)
+
+
+def _lire_image(chemin, tete, taille, annule):
+    # une lame s'ouvre par son chemin, quelle que soit sa taille : tifffile y reconnaît un NDPI à son nom
+    if tete in formats.SIGNATURES_TIFF and (taille >= DIRECT or chemin.lower().endswith(('.svs', '.ndpi'))):
         return _tiff_direct(chemin, annule)
     if taille >= LONG:
         memoire.exiger(taille, annule)    # le fichier entier passe en mémoire avant d'être décodé

@@ -246,7 +246,8 @@ def _jxl(donnees, annule):
         pages = jxl.nombre_d_images(donnees) if infos.animation else 1
     except ValueError as e:
         raise _defectueux(textes.TRONQUE if str(e) == 'incomplet' else textes.DONNEES) from e
-    genre = ('JPEG XL', 'JPEG XL', None)
+    # pixels rendus dans d'autres primaires que celles du fichier : voir jxl.elargir
+    genre = ('JPEG XL', 'JPEG XL', None, *((textes.JXL_TRANSPOSE,) if large else ()))
     premul = bool(infos.alpha_associe)
     if not infos.exposant:
         return _sortie(a, 1, icc, pages, premul, genre, 16 if large else infos.bits)

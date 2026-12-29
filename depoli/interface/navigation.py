@@ -209,7 +209,7 @@ class Navigation(QObject):
         for i in voulues:
             if isinstance(i, zones.ImageZones) and not (i.complet or i.demandee):
                 continue
-            if i is not None and not i.apercu and not i.origine and i.marques is None:
+            if i is not None and not i.apercu and not i.origine and not i.vectoriel and i.marques is None:
                 self.analyse.demander(i)
 
     def arreter(self):

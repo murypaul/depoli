@@ -45,6 +45,8 @@ class Plan:
         self._decoder = page.decode
         tables = getattr(page, 'jpegtables', None)
         self._options = {'jpegtables': tables} if page.compression.name in ('JPEG', 'OJPEG') else {}
+        if entete := getattr(page, 'jpegheader', None):    # NDPI : chaque intervalle de reprise sous cet en-tête
+            self._options['jpegheader'] = entete
         if (not self.tuile and not self.separe and self.sh > BANDE_HAUTE and page.compression.name == 'NONE'
                 and page.predictor == 1 and page.fillorder == 1):
             self._par_lignes(page)

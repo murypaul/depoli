@@ -62,6 +62,8 @@ def allege(a, vite, lourd):
 @dataclass(eq=False)
 class Charge:
     """Image décodée, prête à être rendue."""
+    vectoriel = False    # un SVG, sans valeurs : vectoriel.py
+
     chemin: str
     valeurs: np.ndarray             # valeurs du fichier, orientées, (h, w, canaux)
     orientation: int = 1
@@ -84,7 +86,9 @@ class Charge:
     taille: tuple = None            # (largeur, hauteur) affichées, si `valeurs` n'est pas l'image entière
     apercu: tuple = None            # (ex, ey) : `valeurs` est réduite ex, ey fois, en attendant l'image ; sans
     #                                 niveaux, un pixel sur ex, ey ; avec, l'image allégée (voir `alleger`)
-    nef: bool = False               # aperçu JPEG d'un NEF
+    apercu_appareil: str = ''       # format d'un brut : `valeurs` est son aperçu JPEG
+    brut: tuple = None              # (largeur, hauteur) du brut, si elles diffèrent de celles de l'aperçu
+    mention: str = ''               # barre d'état : ce que l'image montrée n'est pas
     profondeur: int = 0             # bits du fichier, s'ils n'emplissent pas ceux du tableau (10, 12)
     origine: object = None          # origine.Origine : `valeurs` n'est alors que ce qui s'affiche
 
@@ -250,13 +254,15 @@ def _pyramide(image, annule):
 def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genre, signature, annule, origine=None):
     """Charge complète à partir des valeurs dans le repère du fichier."""
     verifier(annule)
-    format_, compression, resolution, *profondeur = genre
+    format_, compression, resolution, *suite = genre
+    profondeur = next((x for x in suite if isinstance(x, int)), 0)
+    mention = next((x for x in suite if isinstance(x, str)), '')
     orientation = valide(orientation)
     if resolution and couchee(orientation):
         resolution = resolution[::-1]
     image = Charge(chemin, orienter(valeurs, orientation), orientation, pages, premul=alpha == 1,
                    signature=signature, format=format_, compression=compression, resolution=resolution,
-                   profondeur=profondeur[0] if profondeur else 0,
+                   profondeur=profondeur, mention=mention,
                    origine=origine and origine.orientee(orientation))
     preparer_couleur(image, profil, inverse)
     _pyramide(image, annule)

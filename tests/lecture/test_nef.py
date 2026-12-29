@@ -86,7 +86,7 @@ def test_apercu_oriente_une_fois(tmp_path, orientation):
     chemin = nef(tmp_path / 'a.NEF', octets, (80, 48), orientation)
     image = fichier.charger(chemin)
     np.testing.assert_array_equal(image.valeurs, orienter(decode(octets), orientation))
-    assert image.nef and image.orientation == orientation and image.bits == 8
+    assert image.apercu_appareil == 'NEF' and image.orientation == orientation and image.bits == 8
 
 
 @pytest.mark.parametrize(('espace', 'profil', 'suppose'), [(1, couleur.SRGB, False), (2, couleur.ADOBE_RGB, False),
@@ -113,25 +113,25 @@ def test_mentions_et_dossier(fenetre, qtbot, tmp_path, ecrire):
     w.basculer_infos()
     touche(w, Qt.Key_Right)
     pret(qtbot, w)
-    assert textes.APERCU_NEF in w.etat.mentions.text()
+    assert textes.APERCU_APPAREIL in w.etat.mentions.text()
     w.vue.un_pour_un()
     w.vue.lire(QPointF(w.vue.width() / 2, w.vue.height() / 2))
     w.vue.pointeur = QPointF(w.vue.width() / 2, w.vue.height() / 2)
     w.vue.actualiser()
-    assert w.etat.pixel.text().startswith('Aperçu JPEG : x ')
+    assert w.etat.pixel.text().startswith('Aperçu : x ')
     lignes = dict(w.infos.lignes)
-    assert lignes[textes.FORMAT_LIGNE] == textes.FORMAT_NEF
+    assert lignes[textes.FORMAT_LIGNE] == textes.FORMAT_APERCU.format('NEF')
     assert lignes[textes.PROFIL_FICHIER] == "Adobe RGB (1998) (réglage de l'appareil)"
     touche(w, Qt.Key_Left)
     pret(qtbot, w)
-    assert textes.APERCU_NEF not in w.etat.mentions.text()
+    assert textes.APERCU_APPAREIL not in w.etat.mentions.text()
 
 
 def test_sans_apercu_exploitable(tmp_path):
     octets = jpeg_de(lisse(48, 80, dtype=np.uint8))
     for chemin in (nef(tmp_path / 'petit.nef', octets, (80, 48), brut=400),
                    nef(tmp_path / 'sans.nef', b'', (80, 48))):
-        with pytest.raises(erreurs.Illisible, match=textes.NEF_SANS_APERCU):
+        with pytest.raises(erreurs.Illisible, match=textes.SANS_APERCU.format('NEF')):
             fichier.charger(chemin)
     coupe = tmp_path / 'coupe.nef'
     coupe.write_bytes(nef(tmp_path / 'ok.nef', octets, (80, 48)).read_bytes()[:200])

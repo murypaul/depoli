@@ -36,9 +36,8 @@ def test_e20_1_brut_refuse(tmp_path, monkeypatch, direct):
     if direct:
         monkeypatch.setattr(fichier, 'DIRECT', 0)
     brut(tmp_path / 'a.tif')
-    assert cause(tmp_path / 'a.tif') == textes.BRUT
-    with pytest.raises(erreurs.Illisible):
-        fichier.decrire(str(tmp_path / 'a.tif'))
+    assert cause(tmp_path / 'a.tif') == textes.SANS_APERCU.format('DNG')
+    assert fichier.decrire(str(tmp_path / 'a.tif')) == (None, None)    # ni aperçu ni zones
 
 
 def test_e20_1_vignette_en_premiere_page(tmp_path):

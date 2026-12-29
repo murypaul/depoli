@@ -22,6 +22,7 @@ class Origine:
     converti: bool = False         # les canaux à l'écran ne sont pas ceux du fichier
     echelle: tuple = (0.0, 1.0)    # (noir, blanc) de l'affichage, en valeurs du fichier
     lire: object = _telles         # valeurs telles qu'en mémoire vers valeurs à dire
+    icc: bytes = None              # profil à écrire dans la copie, quand le fichier n'en porte pas en ICC
 
     def orientee(self, orientation):
         return replace(self, valeurs=orienter(self.valeurs, orientation))

@@ -218,7 +218,7 @@ def test_e10_02_apercu_nef_signale(fenetre, tmp_path):
     nef(chemin, jpeg, (96, 64))
     w = ouvrir(fenetre, chemin, 3)
     viser(w.vue, 40, 30)
-    assert textes.APERCU_NEF in releve(w) and '±' in releve(w)
+    assert textes.APERCU_APPAREIL in releve(w) and '±' in releve(w)
 
 
 def test_e10_02_apercu_en_attente_sans_valeur(fenetre, ecrire):

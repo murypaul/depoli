@@ -184,7 +184,7 @@ Exec=$executer %f
 Icon=depoli
 Terminal=false
 Categories=Graphics;Viewer;
-MimeType=image/tiff;image/jpeg;image/png;image/apng;image/heic;image/heif;image/bmp;image/webp;image/avif;image/jxl;image/gif;image/jp2;image/jpx;image/x-jp2-codestream;image/x-tga;image/vnd.zbrush.pcx;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;image/vnd.microsoft.icon;
+MimeType=image/tiff;image/jpeg;image/png;image/apng;image/heic;image/heif;image/bmp;image/webp;image/avif;image/jxl;image/gif;image/jp2;image/jpx;image/x-jp2-codestream;image/x-tga;image/vnd.zbrush.pcx;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;image/vnd.microsoft.icon;image/x-adobe-dng;image/x-nikon-nef;image/x-canon-cr2;image/x-canon-cr3;image/x-sony-arw;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw2;image/x-exr;image/fits;application/fits;image/vnd.adobe.photoshop;image/x-xcf;image/svg+xml;image/svg+xml-compressed;
 StartupWMClass=depoli
 FIN
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$lanceur" || true; fi

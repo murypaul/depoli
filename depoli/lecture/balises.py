@@ -271,6 +271,14 @@ def lire(chemin):
     with open(chemin, 'rb') as f:
         tete = f.read(32)
         try:
+            if tete[4:12] == b'ftypcrx ' or tete[:8] == b'FUJIFILM':
+                from depoli.lecture import bruts
+
+                return bruts.metadonnees(chemin)
+            if tete[:4] == b'8BPS':
+                from depoli.lecture import retouche
+
+                return retouche.metadonnees(f)
             if tete[:2] in (b'II', b'MM'):
                 return _tiff(f)
             if tete[:8] == b'\x89PNG\r\n\x1a\n':

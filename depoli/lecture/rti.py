@@ -55,7 +55,9 @@ class Rti:
     """Un RTI en mémoire. Se rend par `eclairer`."""
 
     apercu = None
-    nef = approchee = False
+    approchee = False
+    apercu_appareil = mention = ''
+    brut, vectoriel = None, False
     pages = orientation = 1
     bits = 8
     sans_profil = indisponible = True    # sRGB supposé ; ni histogramme ni zones écrêtées
@@ -192,7 +194,9 @@ class Eclairage:
     """Un RTI sous une lumière : ce que rendu.rendre et la copie lisent comme une image."""
 
     apercu = None
-    nef = approchee = False
+    approchee = False
+    apercu_appareil = mention = ''
+    brut, vectoriel = None, False
     sans_profil = calculee = True
     profil = couleur.SRGB
     matrice = couleur.SRGB.matrice

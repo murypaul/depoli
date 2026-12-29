@@ -132,8 +132,8 @@ def test_e13_01_profils(tmp_path):
     assert np.allclose(relu.courbes[0](x), couleur.SRGB.courbes[0](x), atol=1e-4)
     with tifffile.TiffFile(copie.enregistrer(p3, tmp_path / 'p3.tif')) as t:
         assert t.pages.first.tags.valueof(34675) == p3.profil.octets
-    pq = nclx('pq.heic', 9, 16)
-    assert pq.approchee and pq.profil is couleur.SRGB and not pq.sans_profil
+    with pytest.raises(Illisible, match='PQ'):    # E21.6 : refusée, et non plus « approchée »
+        nclx('pq.heic', 9, 16)
     rien = nclx('rien.heic', 2, 2)
     assert rien.sans_profil and not rien.approchee
 

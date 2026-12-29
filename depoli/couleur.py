@@ -124,17 +124,21 @@ def _s15_octets(valeurs):
     return b''.join(struct.pack('>i', round(v * 65536)) for v in valeurs)
 
 
-def _icc(nom, matrice):
+def _icc(nom, matrice, courbe=None):
     """Profil ICC à matrice et courbe sRGB : pour écrire dans une copie un profil que le fichier ne porte
     qu'en nclx."""
     texte = nom.encode('utf-16-be')
-    fonction, parametres = _SRGB_COURBE.valeurs
-    courbe = b'para' + bytes(4) + struct.pack('>HH', fonction, 0) + _s15_octets(parametres)
+    if courbe is None:
+        fonction, parametres = _SRGB_COURBE.valeurs
+        courbe = b'para' + bytes(4) + struct.pack('>HH', fonction, 0) + _s15_octets(parametres)
     balises = {b'desc': b'mluc' + bytes(4) + struct.pack('>II2s2sII', 1, 12, b'fr', b'FR', len(texte), 28) + texte,
                b'wtpt': b'XYZ ' + bytes(4) + _s15_octets(D50)}
-    for i, lettre in enumerate(b'rgb'):
-        balises[bytes([lettre]) + b'XYZ'] = b'XYZ ' + bytes(4) + _s15_octets(matrice[:, i])
-        balises[bytes([lettre]) + b'TRC'] = courbe
+    if matrice is None:
+        balises[b'kTRC'] = courbe
+    else:
+        for i, lettre in enumerate(b'rgb'):
+            balises[bytes([lettre]) + b'XYZ'] = b'XYZ ' + bytes(4) + _s15_octets(matrice[:, i])
+            balises[bytes([lettre]) + b'TRC'] = courbe
     debut = 132 + 12 * len(balises)
     index, corps = b'', b''
     for signature, bloc in balises.items():
@@ -142,7 +146,8 @@ def _icc(nom, matrice):
         corps += bloc + bytes(-len(bloc) % 4)
     tete = bytearray(128)
     tete[0:4], tete[8:12] = struct.pack('>I', debut + len(corps)), struct.pack('>I', 0x04300000)
-    tete[12:24], tete[36:40], tete[68:80] = b'mntrRGB XYZ ', b'acsp', _s15_octets(D50)
+    espace = b'GRAY' if matrice is None else b'RGB '
+    tete[12:24], tete[36:40], tete[68:80] = b'mntr' + espace + b'XYZ ', b'acsp', _s15_octets(D50)
     return bytes(tete) + struct.pack('>I', len(balises)) + index + corps
 
 
@@ -157,6 +162,21 @@ def profil_nclx(nclx):
     """Profil décrit par ses numéros : un Profil connu, NON_GERE, ou None quand rien n'est déclaré."""
     cle = nclx['color_primaries'], nclx['transfer_characteristics']
     return None if cle == (2, 2) else _NCLX.get(cle, NON_GERE)
+
+
+def profil_lineaire(xy):
+    """Profil linéaire de primaires et d'un blanc (xr, yr, xg, yg, xb, yb, xw, yw) ; None : gris linéaire."""
+    courbe = b'curv' + bytes(4) + struct.pack('>IH2x', 1, 256)    # gamma 1
+    lineaire = (Courbe('gamma', 1.0),) * 3
+    if xy is None:
+        octets = _icc('Gris linéaire', None, courbe)
+        return Profil('Gris linéaire', 'GRAY', np.outer(D50, [1 / 3] * 3), lineaire, octets)
+    primaires = np.array([[x / y, 1, (1 - x - y) / y] for x, y in zip(xy[0:6:2], xy[1:6:2], strict=True)]).T
+    blanc = np.array([xy[6] / xy[7], 1, (1 - xy[6] - xy[7]) / xy[7]])
+    matrice = _adaptation(blanc, D50) @ primaires * np.linalg.solve(primaires, blanc)
+    rec709 = np.allclose(xy, (.64, .33, .30, .60, .15, .06, .3127, .3290), atol=1e-4)
+    nom = 'Rec. 709 linéaire' if rec709 else 'Primaires du fichier, linéaire'
+    return Profil(nom, 'RGB ', matrice, lineaire, _icc(nom, matrice, courbe))
 
 
 def table_fichier(courbes, bits, inverse=False):
