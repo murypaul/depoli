@@ -1,6 +1,7 @@
 """E21.3 : XCF. Les fichiers sont écrits par GIMP, sans écran, et comparés à sa propre fusion des calques."""
 import os
 import shutil
+import struct
 import subprocess
 
 import numpy as np
@@ -86,6 +87,17 @@ def test_e21_3_xcf_autre_mode_refuse(gimp):
     with pytest.raises(erreurs.Illisible) as e:
         fichier.charger(gimp / 'produit.xcf')
     assert str(e.value) == textes.XCF_MODE.format(MULTIPLIER)
+
+
+@pytest.mark.parametrize('espace', [3, 4])
+def test_e21_3_xcf_autre_espace_de_fusion_refuse(gimp, tmp_path, espace):
+    entier = (gimp / 'normal.xcf').read_bytes()
+    entete = struct.pack('>II', 36, 4)    # espace de composition du calque
+    k = entier.index(entete) + len(entete)
+    (tmp_path / 'a.xcf').write_bytes(entier[:k] + struct.pack('>i', espace) + entier[k + 4:])
+    with pytest.raises(erreurs.Illisible) as e:
+        fichier.charger(tmp_path / 'a.xcf')
+    assert str(e.value) == textes.XCF_MODE.format(NORMAL)
 
 
 def test_e21_3_xcf_tronque_et_abime(gimp, tmp_path):

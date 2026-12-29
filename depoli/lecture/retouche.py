@@ -385,7 +385,7 @@ def xcf(donnees, annule):
         if 5 in props or _entier(props, 35, 0, True) not in (0, 1) and _entier(props, 35, 0, True) > 0:
             raise Illisible(textes.XCF_GROUPES if 29 in props else textes.XCF_SELECTION)
         espace = _entier(props, 36, 0, True)
-        if espace == 3:
+        if espace > 2:    # Lab (3) et perceptuel (4)
             raise Illisible(textes.XCF_MODE.format(mode))
         lineaire = mode == NORMAL and espace != 2
         x, y = (struct.unpack('>ii', props[15]) if 15 in props else (0, 0))
