@@ -601,7 +601,11 @@ class Vue(QWidget):
         if self.mode != DIFFERENCE or None in self.images:
             return ''
         (w, h), (W, H) = self.dims(0), self.dims(1)
-        return '' if (w, h) == (W, H) or self.cale else textes.DIFF_TAILLES.format(w, h, W, H)
+        if (w, h) != (W, H) and not self.cale:
+            return textes.DIFF_TAILLES.format(w, h, W, H)
+        # deux étalements différents : une même valeur aurait deux codes
+        a, b = (i.origine.echelle if i.origine else (0.0, 1.0) for i in self.images)
+        return '' if a == b or a is None or b is None else textes.DIFF_ETALEMENTS
 
     def coucher(self, horizontal):
         """Rideau : ligne horizontale ou verticale, à la même place relative."""
@@ -762,7 +766,8 @@ class Vue(QWidget):
         """canal : 0, 1, 2, ou None. Un canal seul n'a pas de couleurs à décorréler."""
         if canal is None:
             self._filtrer(canal=None)
-        else:
+        elif not any(i is not None and i.origine and i.origine.converti for i in map(self.images.__getitem__,
+                                                                                    self.vises())):
             self._filtrer(canal=canal, couleurs=None)
 
     # règle
@@ -920,7 +925,7 @@ class Vue(QWidget):
             return None
         x, y = image.coordonnees_fichier(*p)
         return {'x': x, 'y': y, 'valeurs': valeurs, 'couleur': int(tampon[by, bx]) & 0xffffff, 'nef': image.nef,
-                'calcule': calcule}
+                'calcule': calcule, 'noms': image.origine.noms if image.origine else ()}
 
     def _signaler(self):
         lu = None if self.pointeur is None else self.lire(self.pointeur)

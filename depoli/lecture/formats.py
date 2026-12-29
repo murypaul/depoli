@@ -1,7 +1,8 @@
-"""En-têtes et décodage des TIFF, PNG, JPEG, HEIF et BMP.
+"""En-têtes et décodage : TIFF, PNG, JPEG, HEIF et BMP ici, les autres familles dans courants.py et anciens.py.
 
 Un décodage rend (tableau (h, w, c), orientation, profil, pages, alpha, inverse, (format, compression, résolution)),
-dans le repère du fichier."""
+dans le repère du fichier ; un huitième élément (origine.Origine) suit quand le tableau n'est pas les valeurs du
+fichier."""
 import io
 import math
 import os
@@ -11,8 +12,9 @@ import numpy as np
 from PIL import Image
 
 from depoli import couleur, noyau, systeme, textes
-from depoli.lecture import bmp, memoire
+from depoli.lecture import anciens, bmp, conversion, courants, memoire, tiff_valeurs
 from depoli.lecture.erreurs import Illisible, verifier
+from depoli.lecture.origine import Origine
 
 SIGNATURES_TIFF = (b'II*\0', b'MM\0*', b'II+\0', b'MM\0+')
 
@@ -44,36 +46,84 @@ def _unites(x, y, unite):
     return _resolution(x, y, {2: 1, 3: 2.54}[unite]) if unite in (2, 3) else None
 
 
-def controler(page, fin):
-    """(couleurs, alpha) de la page ; lève Illisible si elle n'est pas gérée ou incomplète."""
-    photo = page.photometric.name
-    if photo == 'SEPARATED':
-        raise Illisible(textes.CMJN)
-    if photo in ('CIELAB', 'ICCLAB', 'ITULAB'):
-        raise Illisible(textes.LAB)
-    if page.sampleformat == 3:
-        raise Illisible(textes.FLOTTANT)
-    if page.bitspersample == 1:
-        raise Illisible(textes.UN_BIT)
-    if page.sampleformat != 1 or page.bitspersample not in (8, 16):
-        raise Illisible(textes.PROFONDEUR.format(page.bitspersample))
-    jpeg = page.compression.name in ('JPEG', 'OJPEG')
-    if photo not in ('MINISBLACK', 'MINISWHITE', 'RGB') and not (photo == 'YCBCR' and jpeg):
-        raise Illisible(textes.FORMAT)
-    if page.imagedepth != 1:
-        raise Illisible(textes.FORMAT)
-    # tifffile remplit de zéros les bandes manquantes : refuser avant d'afficher du noir
+CR2 = b'CR\2\0'             # octets 8 à 11 d'un CR2
+_BRUTS = (32803, 34892)    # mosaïque de capteur, brut linéaire
+
+
+def refuser_brut(tif):
+    """Un brut d'appareil, ou un fichier dont la première page n'est qu'une vignette, ne s'ouvre pas comme elle."""
+    premiere = tif.pages.first
+    sous = list(premiere.pages or ())
+    suivantes = [tif.pages[k] for k in range(1, min(len(tif.pages), 8))]
+    tif.filehandle.seek(8)
+    if (tif.filehandle.read(4) == CR2 or premiere.tags.valueof(50706) is not None
+            or any(p.tags.valueof(262) in _BRUTS for p in [premiere, *sous, *suivantes])):
+        raise Illisible(textes.BRUT)
+    plus_grandes = sous + (suivantes if premiere.is_reduced else [])
+    aire = premiere.imagewidth * premiere.imagelength
+    grande = max(plus_grandes, key=lambda p: p.imagewidth * p.imagelength, default=None)
+    if grande is not None and grande.imagewidth * grande.imagelength > aire:
+        raise Illisible(textes.VIGNETTE.format(premiere.imagewidth, premiere.imagelength, grande.imagewidth,
+                                               grande.imagelength))
+
+
+def _complet_tiff(page, fin):
+    """tifffile remplit de zéros les bandes manquantes : refuser avant d'afficher du noir."""
     attendus = int(np.prod(page.chunked))
     positions, tailles = page.dataoffsets, page.databytecounts
     if (len(positions) < attendus or len(tailles) < attendus
             or any(n <= 0 or p <= 0 or p + n > fin for p, n in zip(positions, tailles, strict=False))):
         raise Illisible(textes.DEFECTUEUX.format(textes.TRONQUE))
-    couleurs = 1 if photo.startswith('MINIS') else 3
+
+
+def couleurs_alpha(page):
+    """(canaux de couleur, alpha : 0 aucun, 1 associé, 2 non associé)."""
+    photo = page.photometric.name
+    couleurs = 1 if photo.startswith('MINIS') or photo == 'PALETTE' else 4 if photo == 'SEPARATED' else 3
     supplementaires = page.extrasamples
     alpha = 0
     if page.samplesperpixel > couleurs and supplementaires and supplementaires[0] in (1, 2):
         alpha = int(supplementaires[0])
     return couleurs, alpha
+
+
+def _motif(page):
+    """Pourquoi une page de tiff_valeurs ne s'affiche pas telle quelle."""
+    photo = page.photometric.name
+    if photo == 'SEPARATED':
+        return textes.CMJN
+    if 'LAB' in photo:
+        return textes.LAB
+    if photo == 'PALETTE':
+        return textes.PALETTE_REFUSEE
+    if page.sampleformat == 3:
+        return textes.FLOTTANT
+    if page.bitspersample == 1:
+        return textes.UN_BIT
+    return textes.PROFONDEUR.format(page.bitspersample)
+
+
+def controler(page, fin):
+    """(couleurs, alpha) d'une page qui s'affiche telle quelle ; lève Illisible sinon, ou si elle est incomplète."""
+    photo = page.photometric.name
+    if tiff_valeurs.concerne(page):
+        raise Illisible(_motif(page))
+    jpeg = page.compression.name in ('JPEG', 'OJPEG')
+    if photo not in ('MINISBLACK', 'MINISWHITE', 'RGB') and not (photo == 'YCBCR' and jpeg):
+        raise Illisible(textes.FORMAT)
+    if page.imagedepth != 1:
+        raise Illisible(textes.FORMAT)
+    _complet_tiff(page, fin)
+    return couleurs_alpha(page)
+
+
+def speciale(tif, fin):
+    """Vrai si la première page passe par tiff_valeurs ; lève Illisible pour un brut ou une page incomplète."""
+    refuser_brut(tif)
+    if not tiff_valeurs.concerne(tif.pages.first):
+        return False
+    _complet_tiff(tif.pages.first, fin)
+    return True
 
 
 def en_tete(page):
@@ -127,6 +177,8 @@ def _tiff(flux, annule):
         pages = len(tif.pages)
         page = tif.pages.first
         fin = flux.seek(0, os.SEEK_END)
+        if speciale(tif, fin):
+            return tiff_valeurs.decoder(tif, couleurs_alpha, annule)
         if zonable(tif, fin, annule):
             raise ParZones
         couleurs, alpha = controler(page, fin)
@@ -145,6 +197,19 @@ def _tiff(flux, annule):
         return a, orientation, profil, pages, alpha, page.photometric.name == 'MINISWHITE', infos
 
 
+def _images_png(donnees):
+    """Nombre d'images d'un APNG, 1 pour un PNG."""
+    debut = 8
+    while debut + 8 <= len(donnees):
+        taille, genre = struct.unpack_from('>I4s', donnees, debut)
+        if genre == b'IDAT':
+            break
+        if genre == b'acTL' and taille >= 8:
+            return max(struct.unpack_from('>I', donnees, debut + 8)[0], 1)
+        debut += taille + 12
+    return 1
+
+
 def _png(donnees, flux, annule):
     import imagecodecs
 
@@ -159,24 +224,23 @@ def _png(donnees, flux, annule):
         # Pillow ne rend « dpi » d'un PNG que si le bloc pHYs est en mètres
         dpi = im.info.get('dpi')
         resolution = _resolution(*dpi, 1) if dpi else None
+    images = _images_png(donnees)
     profondeur, genre = donnees[24], donnees[25]
-    if profondeur == 1 and genre == 0:
-        raise Illisible(textes.UN_BIT)
     a = imagecodecs.png_decode(bytes(donnees))
+    if profondeur == 1 and genre == 0 and a.max(initial=0) == 1:
+        a = a * np.uint8(255)
     if a.ndim == 2:
         a = a[:, :, None]
     if a.dtype not in (np.uint8, np.uint16):
         raise Illisible(textes.FORMAT)
     alpha = 2 if a.shape[2] in (2, 4) else 0
-    return (np.ascontiguousarray(a), orientation, profil or (couleur.SRGB if srgb else None), 1, alpha, False,
-            ('PNG', 'Deflate', resolution))
+    return (np.ascontiguousarray(a), orientation, profil or (couleur.SRGB if srgb else None), images, alpha, False,
+            ('PNG', 'Deflate', resolution, *((1,) if profondeur == 1 and genre == 0 else ())))
 
 
 def jpeg(flux, annule):
     with Image.open(flux) as im:
-        if im.mode == 'CMYK':
-            raise Illisible(textes.CMJN)
-        if im.mode not in ('L', 'RGB'):
+        if im.mode not in ('L', 'RGB', 'CMYK'):
             raise Illisible(textes.FORMAT)
         exif = im.getexif()
         profil, orientation = im.info.get('icc_profile'), exif.get(274, 1)
@@ -184,11 +248,21 @@ def jpeg(flux, annule):
         resolution = _unites(exif.get(282), exif.get(283), exif.get(296, 2))
         if resolution is None and im.info.get('jfif_unit') in (1, 2):
             resolution = _unites(*im.info['jfif_density'], im.info['jfif_unit'] + 1)
-        memoire.exiger(memoire.besoin(*im.size, len(im.getbands()), 1), annule)
+        cmjn = im.mode == 'CMYK'
+        adobe = 'adobe' in im.info
+        memoire.exiger(memoire.besoin(*im.size, len(im.getbands()), 1) * (2 if cmjn else 1), annule)
         a = np.array(im)
     if a.ndim == 2:
         a = a[:, :, None]
-    return a, orientation, profil, 1, 0, False, ('JPEG', 'JPEG', resolution)
+    genre = ('JPEG', 'JPEG', resolution)
+    if not cmjn:
+        return a, orientation, profil, 1, 0, False, genre
+    if not adobe:    # Pillow suppose toujours l'écriture inversée d'Adobe
+        a = 255 - a
+    ecran, mention, _ = conversion.cmjn(a, profil, annule)
+    origine = Origine(a, textes.BITS.format(8), mention, tiff_valeurs._nom(profil), textes.NOMS_CMJN,
+                      textes.COPIE_CMJN, converti=True, echelle=None)
+    return ecran, orientation, couleur.SRGB, 1, 0, False, genre, origine
 
 
 def pillow_heif():
@@ -238,6 +312,8 @@ def _heif(donnees, annule):
     except SyntaxError as e:
         raise Illisible(textes.FORMAT) from e
     except (ValueError, RuntimeError, EOFError, OSError, IndexError) as e:
+        if 'nsupported' in str(e):    # codec ou variante que libheif ne décode pas
+            raise Illisible(textes.FORMAT) from e
         raise Illisible(textes.DEFECTUEUX.format(textes.DONNEES)) from e
     verifier(annule)
     if a.ndim == 2:
@@ -255,19 +331,33 @@ def _heif(donnees, annule):
     return a, 1, profil, len(fichier_), alpha, False, ('HEIF', 'HEVC', resolution, profondeur)
 
 
-def decoder(donnees, annule):
-    tete = bytes(donnees[:8])
-    if tete[4:] == b'ftyp':
+def decoder(donnees, annule, chemin=''):
+    """La famille se reconnaît au contenu ; `chemin` ne sert qu'au TGA, qui n'a pas de signature."""
+    tete = bytes(donnees[:32])
+    famille = courants.reconnaitre(tete)
+    if famille:
+        if not _complet_boites(famille, donnees):
+            raise Illisible(textes.DEFECTUEUX.format(textes.TRONQUE))
+        return courants.decoder(famille, donnees, annule)
+    if tete[4:8] == b'ftyp':
         return _heif(donnees, annule)
     flux = Flux(donnees)
     flux.annule = annule
     if tete[:4] in SIGNATURES_TIFF:
         return _tiff(flux, annule)
-    if tete == b'\x89PNG\r\n\x1a\n':
+    if tete[:8] == b'\x89PNG\r\n\x1a\n':
         return _png(donnees, flux, annule)
     if tete[:3] == b'\xff\xd8\xff':
         return jpeg(flux, annule)
     if tete[:2] == b'BM':
         *image, (nom, compression, par_metre, profondeur) = bmp.decoder(donnees, annule)
         return *image, (nom, compression, _resolution(*par_metre, .0254), profondeur)
+    famille = anciens.reconnaitre(donnees, chemin)
+    if famille:
+        return anciens.decoder(famille, donnees, annule, _png)
     raise Illisible(textes.FORMAT)
+
+
+def _complet_boites(famille, donnees):
+    """Les fichiers en boîtes (AVIF, JXL et JP2 en conteneur) : aucune ne dépasse la fin."""
+    return bytes(donnees[4:8]) not in (b'ftyp', b'JXL ', b'jP  ') or _complet(donnees)

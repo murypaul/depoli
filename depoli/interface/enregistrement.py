@@ -84,13 +84,14 @@ class Dialogue(QDialog):
         actifs = (reglages.exposition, reglages.contraste, reglages.negatif, reglages.gris)
         possibles = copie.tons_possibles(image)
         self.c_tons.setEnabled(any(actifs) and possibles)
-        note = discret(textes.COPIE_RECALCULEES if possibles else textes.TONS_IMPOSSIBLES)
+        note = discret(textes.COPIE_RECALCULEES if possibles else textes.TONS_CONVERTIS if image.origine
+                       else textes.TONS_IMPOSSIBLES)
         note.setContentsMargins(26, 0, 0, 0)
         # une image qui ne s'affiche pas ne s'écrit que morceau par morceau
         self.hors = image is parent.vue.hors[parent.vue.actif]
         self.c_rapide = case_dialogue(textes.RAPIDE)
         self.c_rapide.setChecked(self.hors)
-        self.c_rapide.setEnabled(not self.hors)
+        self.c_rapide.setEnabled(not self.hors and copie.rapide_possible(image))
         note_rapide = discret(textes.RAPIDE_NOTE)
         note_rapide.setContentsMargins(26, 0, 0, 0)
         for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
@@ -153,7 +154,7 @@ class Dialogue(QDialog):
             self._dire_cadre()
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(bulle(self.destination))
-        details = [textes.COPIE_FORMAT.format(copie.profondeur(self.image, self.c_tons.isChecked()))]
+        details = [copie.format_ecrit(self.image, self.c_tons.isChecked())]
         if self.cadre is not None:    # ce qui sera écrit, entier ou rogné
             garde = self.cadre_choisi() or cadres.Cadre(0, 0, self.image.largeur, self.image.hauteur)
             details.append(textes.COPIE_DIMENSIONS.format(

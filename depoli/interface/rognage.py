@@ -42,7 +42,8 @@ class Rognage:
 
     def possible(self):
         image = self.image
-        return image is not None and not isinstance(image, rti.Rti) and not image.nef
+        return (image is not None and not isinstance(image, rti.Rti) and not image.nef
+                and not (image.origine and image.origine.copie))
 
     @property
     def en_cours(self):

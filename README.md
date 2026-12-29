@@ -9,19 +9,31 @@ Les fichiers ouverts ne sont pas modifiés, sauf à la demande pour « Accélér
 ## Formats
 
 - TIFF 8 et 16 bits, y compris BigTIFF. Pour un fichier plus grand que la mémoire, Dépoli peut écrire une copie en tuiles avec pyramide.
-- JPEG et PNG.
+- TIFF 1, 2 et 4 bits, à palette, entiers signés ou de 32 bits, flottants de 16, 32 et 64 bits, CMJN et Lab.
+- JPEG, PNG et APNG.
+- WebP, AVIF, JPEG XL, JPEG 2000 (jp2, j2k, jpx, j2c) et GIF.
 - HEIC et HEIF, 8, 10 et 12 bits : image principale.
-- BMP, de 1 à 32 bits par pixel, palettes et RLE compris.
+- BMP, TGA, PCX, PBM, PGM, PPM et ICO (la plus grande image).
 - NEF : aperçu JPEG intégré.
 - RTI : PTM, HSH et Relight.
 
-Non gérés : CMJN, Lab, valeurs flottantes, TIFF et PNG 1 bit. Un message indique la cause.
+Un fichier se reconnaît à son contenu, sauf le TGA, à son extension. D'une animation ou d'un fichier à plusieurs images, seule la première est montrée, et leur nombre est dit.
+
+Ce que l'écran ne montre pas tel quel est écrit dans la barre d'état :
+
+- valeurs flottantes, signées ou de 32 bits : affichées de 0 à 1 si toutes y tiennent, sinon du minimum au maximum ; NaN et infinis à part. Le pointeur et la pipette lisent les valeurs du fichier ;
+- CMJN : converti par son profil, sinon par une conversion simple ; Lab : converti en sRGB ;
+- ni histogramme ni zones écrêtées pour ces images. La différence de deux étalements différents est refusée.
+
+La copie d'un TIFF flottant, signé ou de 32 bits garde ses valeurs. Elle n'est pas proposée pour une palette TIFF, le CMJN et le Lab.
+
+Non gérés : images HDR en courbe PQ ou HLG (AVIF, JPEG XL), bruts d'appareil autres que le NEF, PSD, XCF, SVG, PDF, EXR, FITS. Un message indique la cause.
 
 ## Affichage
 
 - À 100 %, un pixel du fichier occupe un pixel physique de l'écran.
 - Les profils ICC du fichier et de l'écran sont appliqués.
-- La valeur sous le pointeur est lue dans le fichier, en 8 ou 16 bits.
+- La valeur sous le pointeur est lue dans le fichier.
 - Exposition, contraste, négatif, gris, rotation et grille n'agissent que sur l'affichage.
 - Pendant un déplacement, le rendu peut être moins fin. Il redevient exact à l'arrêt.
 - Le dossier de l'image se précharge en mémoire : une fois prêt, les flèches passent d'une image à l'autre sans attendre. En défilant, l'image s'affiche d'abord en « Aperçu », puis complète à l'arrêt.

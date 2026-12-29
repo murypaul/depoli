@@ -6,7 +6,7 @@ from typing import NamedTuple
 import numpy as np
 from PIL import Image
 
-from depoli import couleur, noyau
+from depoli import couleur, noyau, textes
 from depoli.lecture.erreurs import verifier
 from depoli.orientation import couchee, orienter, valide, vers_fichier
 
@@ -86,6 +86,7 @@ class Charge:
     #                                 niveaux, un pixel sur ex, ey ; avec, l'image allégée (voir `alleger`)
     nef: bool = False               # aperçu JPEG d'un NEF
     profondeur: int = 0             # bits du fichier, s'ils n'emplissent pas ceux du tableau (10, 12)
+    origine: object = None          # origine.Origine : `valeurs` n'est alors que ce qui s'affiche
 
     @property
     def largeur(self):
@@ -100,6 +101,12 @@ class Charge:
         """Profondeur du fichier."""
         return self.profondeur or self.bits_tableau
 
+    def dire_profondeur(self):
+        """« 16 bits », ou celle du fichier quand l'écran n'en montre qu'une traduction."""
+        if self.origine:
+            return self.origine.profondeur
+        return textes.BIT if self.bits == 1 else textes.BITS.format(self.bits)
+
     @property
     def bits_tableau(self):
         """Bits des valeurs en mémoire, et d'une copie."""
@@ -108,6 +115,7 @@ class Charge:
     @property
     def octets(self):
         n = self.valeurs.nbytes + sum(a.nbytes for a in self.niveaux[1:]) + sum(a.nbytes for a in self.marques or ())
+        n += self.origine.octets if self.origine else 0
         return n + (self.affichage.nbytes if self.affichage is not self.valeurs else 0)
 
     @property
@@ -123,12 +131,18 @@ class Charge:
         """Valeurs lues dans le fichier au pixel affiché (i, j) ; None tant qu'il n'est pas lu."""
         if self.apercu:
             return None
+        if self.origine:
+            return self.origine.lire(self.origine.valeurs[j, i]).tolist()
         decalage = self.bits_tableau - self.bits
         return [int(v) >> decalage for v in self.valeurs[j, i]]
 
     def zone(self, x0, y0, x1, y1):
         """Valeurs (h, w, canaux) de la zone affichée, telles qu'en mémoire ; None tant qu'elles ne sont pas lues."""
-        return None if self.apercu else self.valeurs[y0:y1, x0:x1]
+        if self.apercu:
+            return None
+        if self.origine:
+            return self.origine.lire(self.origine.valeurs[y0:y1, x0:x1])
+        return self.valeurs[y0:y1, x0:x1]
 
     def source(self, a, largeur, hauteur, marquer=False, vite=False, lourd=False):
         """Ce que le noyau lit pour une fenêtre de largeur x hauteur ; a : écran vers pixels de l'image.
@@ -157,7 +171,8 @@ def alleger(image, n):
     niveaux = image.niveaux[n - image.base:]
     return replace(image, valeurs=niveaux[0], affichage=niveaux[0], niveaux=niveaux, il=couleur.TABLE_NIVEAUX,
                    premul=True, apercu=(1 << n, 1 << n), taille=(image.largeur, image.hauteur),
-                   profondeur=image.bits, marques=None, histogramme=None)
+                   profondeur=image.bits, marques=None, histogramme=None,
+                   origine=image.origine and image.origine.sans_valeurs())
 
 
 def reduire(image):
@@ -232,7 +247,7 @@ def _pyramide(image, annule):
     image.niveaux = niveaux
 
 
-def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genre, signature, annule):
+def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genre, signature, annule, origine=None):
     """Charge complète à partir des valeurs dans le repère du fichier."""
     verifier(annule)
     format_, compression, resolution, *profondeur = genre
@@ -241,7 +256,8 @@ def construire(chemin, valeurs, orientation, profil, pages, alpha, inverse, genr
         resolution = resolution[::-1]
     image = Charge(chemin, orienter(valeurs, orientation), orientation, pages, premul=alpha == 1,
                    signature=signature, format=format_, compression=compression, resolution=resolution,
-                   profondeur=profondeur[0] if profondeur else 0)
+                   profondeur=profondeur[0] if profondeur else 0,
+                   origine=origine and origine.orientee(orientation))
     preparer_couleur(image, profil, inverse)
     _pyramide(image, annule)
     return image

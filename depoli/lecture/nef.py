@@ -51,7 +51,9 @@ def lire(chemin, annule):
     verifier(annule)
     flux = formats.Flux(octets)
     flux.annule = annule
-    a, _, profil, _, _, _, (_, compression, _) = formats.jpeg(flux, annule)    # orientation du JPEG ignorée
+    a, _, profil, _, _, _, (_, compression, _), *origine = formats.jpeg(flux, annule)    # orientation du JPEG ignorée
+    if origine:    # un aperçu CMJN n'est pas un aperçu d'appareil
+        raise Illisible(textes.NEF_SANS_APERCU)
     profil = {1: couleur.SRGB, 2: couleur.ADOBE_RGB}.get(espace, profil)
     image = construire(chemin, a, orientation, profil, 1, 0, False, ('NEF', compression, None),
                    (etat.st_mtime_ns, etat.st_size), annule)

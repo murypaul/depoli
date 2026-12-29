@@ -238,12 +238,19 @@ class BarreEtat(QWidget):
         if p is None:
             self.pixel.setText('')
             return
-        v = p['valeurs']
-        if len(v) <= 2:
-            texte = textes.PIXEL_GRIS.format(p['x'], p['y'], v[0])
+        v = [textes.nombre(x) for x in p['valeurs']]
+        noms = p['noms']
+        if noms:    # CMJN, Lab, palette : chaque canal par son nom
+            alpha = len(v) > len(noms)
+            nommees = ' '.join(f'{n} {x}' for n, x in zip(noms, v, strict=False))    # l'alpha suit
+            texte = textes.PIXEL_CANAUX.format(p['x'], p['y'], nommees)
         else:
-            texte = textes.PIXEL_RVB.format(p['x'], p['y'], *v[:3])
-        if len(v) in (2, 4):
+            alpha = len(v) in (2, 4)
+            if len(v) <= 2:
+                texte = textes.PIXEL_GRIS.format(p['x'], p['y'], v[0])
+            else:
+                texte = textes.PIXEL_RVB.format(p['x'], p['y'], *v[:3])
+        if alpha:
             texte += textes.ALPHA.format(v[-1])
         if p['nef']:
             texte = textes.PIXEL_NEF.format(texte)
@@ -274,6 +281,7 @@ class BarreEtat(QWidget):
             mentions.append(textes.LECTURE)
         if any(x.nef for x in montrees):
             mentions.append(textes.APERCU_NEF)
+        mentions += [x.origine.mention for x in montrees if x.origine]
         if i is None:
             self.dimensions.setText('')
             self.pages.setText('')
@@ -281,10 +289,11 @@ class BarreEtat(QWidget):
             if vue.message == textes.LECTURE:
                 mentions.append(textes.LECTURE)
         else:
-            self.dimensions.setText(f'{i.largeur} × {i.hauteur}, {textes.BITS.format(i.bits)}')
+            self.dimensions.setText(f'{i.largeur} × {i.hauteur}, {i.dire_profondeur()}')
             self.pages.setText(textes.PAGES.format(i.pages) if i.pages > 1 else '')
-            self.profil.dire('' if i.sans_profil else i.profil.nom)
-            if i.sans_profil:
+            converti = i.origine is not None and i.origine.converti
+            self.profil.dire('' if i.sans_profil or converti else i.profil.nom)
+            if i.sans_profil and not (i.origine and i.origine.profil):
                 mentions.append(textes.SANS_PROFIL)
         rendus = {vue.aides[k].rendu_rti for k in vue.cotes_rti()}
         if rti.REFLETS in rendus:
@@ -305,7 +314,8 @@ class BarreEtat(QWidget):
     @staticmethod
     def _legende(vue):
         """Sens des couleurs des zones écrêtées, ou pourquoi elles manquent."""
-        cotes = [k for k in vue.cotes() if vue.aides[k].ecretage and vue.images[k] is not None]
+        cotes = [k for k in vue.cotes() if vue.aides[k].ecretage and vue.images[k] is not None
+                 and not vue.images[k].origine]
         affichees = [vue.images[k] for k in cotes if not isinstance(vue.images[k], rti.Rti)]
         if not affichees:
             return textes.ECRETEES_RTI if cotes else ''

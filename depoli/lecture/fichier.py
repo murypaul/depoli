@@ -6,7 +6,7 @@ from typing import NamedTuple
 from PIL import Image
 
 from depoli import noyau, systeme, textes
-from depoli.lecture import dossier, formats, memoire, nef, rti_fichiers, segments, zones
+from depoli.lecture import dossier, formats, memoire, nef, rti_fichiers, segments, tiff_valeurs, zones
 from depoli.lecture.charge import Charge, construire, preparer_couleur
 from depoli.lecture.erreurs import Annule, Illisible, TropGrand, verifier
 from depoli.orientation import couchee, orienter, valide
@@ -121,6 +121,8 @@ def decrire(chemin):
         if f.read(4) not in formats.SIGNATURES_TIFF:
             return None, None
     with tifffile.TiffFile(chemin) as tif:
+        if formats.speciale(tif, etat.st_size):    # ni aperçu ni lecture par zones
+            return None, None
         entete = _entete(tif, chemin, etat)
     return entete, _sorte(entete.plans)
 
@@ -141,6 +143,9 @@ def _tiff_direct(chemin, annule):
     etat = os.stat(chemin)
     with tifffile.TiffFile(chemin) as tif:
         page = tif.pages.first
+        if formats.speciale(tif, etat.st_size):
+            decodage = tiff_valeurs.decoder(tif, formats.couleurs_alpha, annule)
+            return _construire(chemin, decodage, (etat.st_mtime_ns, etat.st_size), annule)
         zonable = formats.zonable(tif, etat.st_size, annule)
         entete = _entete(tif, chemin, etat)
         canaux = entete.plans[0].canaux
@@ -174,6 +179,11 @@ def _tiff_direct(chemin, annule):
                       champs['signature'], annule)
 
 
+def _construire(chemin, decodage, signature, annule):
+    a, orientation, profil, pages, alpha, inverse, genre, *origine = decodage
+    return construire(chemin, a, orientation, profil, pages, alpha, inverse, genre, signature, annule, *origine)
+
+
 def _trop_grand(image, besoin, pyramide):
     """TropGrand : taille, cause, mémoire, et la copie à ouverture rapide si elle est possible."""
     plan = image.plans[0]
@@ -203,11 +213,11 @@ def _lire(chemin, annule):
         memoire.exiger(taille, annule)    # le fichier entier passe en mémoire avant d'être décodé
     donnees, signature = _lire_octets(chemin, annule)
     try:
-        a, orientation, profil, pages, alpha, inverse, genre = formats.decoder(donnees, annule)
+        decodage = formats.decoder(donnees, annule, chemin)
     except formats.ParZones:
         return _tiff_direct(chemin, annule)
     del donnees
-    return construire(chemin, a, orientation, profil, pages, alpha, inverse, genre, signature, annule)
+    return _construire(chemin, decodage, signature, annule)
 
 
 def charger(chemin, annule=None):

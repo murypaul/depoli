@@ -7,6 +7,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 ### Ajouté
 
 - « Rogner » (X) : un cadre sur l'image, puis « Enregistrer une copie » n'écrit que cette partie, valeurs inchangées.
+- WebP, AVIF, JPEG XL, JPEG 2000 et GIF, en 8 et 16 bits, avec profil et orientation. Animation : première image, nombre dit.
+- TGA, PCX, PBM, PGM, PPM et ICO.
+- TIFF 1, 2 et 4 bits, à palette, entiers signés ou de 32 bits, flottants. Valeurs étalées pour l'écran, étalement écrit dans la barre d'état, valeurs du fichier sous le pointeur.
+- CMJN (TIFF et JPEG) et Lab, convertis pour l'écran.
+- PNG 1 bit.
+- La navigation du dossier prend aussi btf, tf8, jpe, jfif et apng.
+
+### Corrigé
+
+- DNG et autres bruts bâtis sur TIFF : la vignette de la première page s'ouvrait à la place de l'image, sans le dire. Ils sont refusés avec un message.
+- APNG : le nombre d'images est dit.
+- AVIF : « Format non géré » ou ouverture, au lieu de « Fichier défectueux ».
 
 ## [1.2.0] - 2026-12-24
 

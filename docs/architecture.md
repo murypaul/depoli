@@ -38,7 +38,11 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `lecture/` | Rôle |
 |---|---|
 | `fichier.py` | `charger()` : point d'entrée, aperçu des fichiers longs à lire |
-| `formats.py` | TIFF, PNG, JPEG, HEIF, BMP : en-tête, contrôles, décodage |
+| `formats.py` | reconnaissance au contenu ; TIFF, PNG, JPEG, HEIF, BMP : en-tête, contrôles, décodage ; refus des bruts et des vignettes en première page |
+| `courants.py`, `jxl.py` | WebP, AVIF, JPEG XL (libjxl par ctypes), JPEG 2000, GIF |
+| `anciens.py` | TGA, PCX, PNM, ICO |
+| `tiff_valeurs.py` | TIFF à palette, CMJN, Lab ou d'une profondeur autre que 8 et 16 bits : lu en entier |
+| `etalement.py`, `conversion.py`, `origine.py` | valeurs étalées sur 16 bits ; CMJN et Lab vers sRGB ; valeurs du fichier gardées à part |
 | `bmp.py` | décodeur BMP : palettes, champs de bits, RLE ; un alpha n'est lu que s'il est déclaré |
 | `nef.py` | aperçu JPEG intégré d'un NEF |
 | `segments.py` | TIFF bande par bande ou tuile par tuile |
@@ -82,6 +86,10 @@ Avec des réglages non nuls : lumière linéaire réduite, négatif en codes sRG
 **RTI.** Les coefficients (n, h, w) sur 8 bits se ramènent à trois accumulateurs, puis RVB direct, matrice YCC ou produit par la couleur fixe. `depoli_eclairer` produit les codes sRGB d'une zone, qui suivent ensuite la chaîne ordinaire. Au-delà de 50 % de zoom, le calcul part du niveau 0 ; en deçà, des coefficients réduits pendant un mouvement, puis de l'image entière à l'arrêt.
 
 **HEIF.** pillow-heif, image principale seule. La bibliothèque applique irot, imir et le recadrage ; l'orientation de l'EXIF n'est pas appliquée. 10 et 12 bits : valeurs étendues sur 16 bits (le maximum reste le maximum), lues et affichées dans la profondeur du fichier (`Charge.bits`), copiées sur 16 bits (`Charge.bits_tableau`). Profil : ICC, sinon nclx sRGB ou Display P3 ; un autre nclx donne « Couleur approchée ». Un fichier dont une boîte dépasse la fin est refusé avant décodage : libheif peut rendre des tuiles vertes sans erreur. Une donnée abîmée à l'intérieur d'un fichier complet n'est pas détectée. L'annulation ne coupe pas le décodage en cours.
+
+**Valeurs traduites.** Le noyau ne lit que des codes non signés de 8 ou 16 bits. Quand le fichier contient autre chose, `Charge.valeurs` est la traduction affichée et `Charge.origine` (`lecture/origine.py`) garde les valeurs du fichier : pointeur, pipette et copie les lisent ; histogramme, zones écrêtées, L*a*b* et ouverture rapide ne sont pas proposés ; la différence de deux étalements différents est refusée. Ces TIFF sont lus en entier : ni lecture par zones ni aperçu. Une famille nouvelle rend le même n-uplet que `formats.decoder`, avec l'origine en huitième élément s'il le faut, et passe par `etalement.etaler` pour des valeurs flottantes.
+
+**AVIF, JPEG XL.** AVIF : pixels par imagecodecs (profondeur du fichier), profil et orientation par Pillow, courbe HDR et profondeur lues dans les boîtes. JPEG XL à pertes d'un profil que libjxl ne sait pas rendre : primaires BT.2100, courbe sRGB, 16 bits.
 
 **Comparaison.** Une seule `Vue`, deux images, un côté actif (rideau horizontal : `couche`, bandes de rangées au lieu de colonnes ; « Même image » : le même fichier des deux côtés, à régler séparément en ouvrant le cadenas) ; zoom et position sont communs, dans le sens de l'écran (voir l'en-tête de `vue.py`). Chaque côté a ses aides (`Aides` : orientation, tons, lumière et rendu RTI, grille, zones écrêtées). Cadenas fermé (à chaque nouvelle comparaison), une commande change les deux ; ouvert, le côté actif. Refermer ne change rien. Chaque côté a son volet (rectangle de centrage et bande de colonnes calculée) : côte à côte, deux rectangles ; rideau, le même rectangle coupé en deux bandes.
 

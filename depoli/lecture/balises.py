@@ -2,6 +2,7 @@
 
 Les entrées sont rendues telles quelles, {balise: (type TIFF, nombre, octets petit-boutistes)}."""
 import io
+import os
 import re
 import struct
 import zlib
@@ -11,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from depoli import textes
-from depoli.lecture import elagage, formats
+from depoli.lecture import courants, elagage, formats
 
 # répertoire principal : description, appareil, logiciel, date, auteur, droits, XMP, IPTC, champs de Windows
 REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 33432, 33723,
@@ -227,18 +228,61 @@ def _png(f):
     return sortie
 
 
+def _pillow(chemin, format_):
+    """WebP, AVIF, GIF, sans les décoder."""
+    with Image.open(chemin, formats=[format_]) as im:
+        sortie = _bloc_exif(im.info.get('exif'))
+        _ajouter(sortie, 700, im.info.get('xmp'))
+        sortie.icc = im.info.get('icc_profile')
+    return sortie
+
+
+def _boites(f):
+    """JPEG XL et JP2 en conteneur : EXIF et XMP de leurs boîtes."""
+    exif, xmp = None, None
+    fin = f.seek(0, os.SEEK_END)
+    position = 0
+    while position + 8 <= fin:
+        f.seek(position)
+        taille, genre = struct.unpack('>I4s', f.read(8))
+        tete = 8
+        if taille == 1:
+            taille, tete = struct.unpack('>Q', f.read(8))[0], 16
+        elif taille == 0:
+            taille = fin - position
+        if taille < tete:
+            break
+        if genre in (b'Exif', b'xml ', b'brob') and taille - tete <= ENTREE_MAXI:
+            octets = f.read(taille - tete)
+            if genre == b'brob' and octets[:4] in (b'Exif', b'xml '):
+                raise Illisibles    # compressées : la copie les perdrait
+            if genre == b'Exif' and len(octets) > 4:
+                exif = octets[4 + int.from_bytes(octets[:4], 'big'):]
+            elif genre == b'xml ':
+                xmp = octets
+        position += taille
+    sortie = _bloc_exif(exif)
+    _ajouter(sortie, 700, xmp)
+    return sortie
+
+
 def lire(chemin):
     """Balises de `chemin`. Lève Illisibles, ou OSError."""
     with open(chemin, 'rb') as f:
-        tete = f.read(8)
+        tete = f.read(32)
         try:
             if tete[:2] in (b'II', b'MM'):
                 return _tiff(f)
-            if tete == b'\x89PNG\r\n\x1a\n':
+            if tete[:8] == b'\x89PNG\r\n\x1a\n':
                 return _png(f)
             if tete[:3] == b'\xff\xd8\xff':
                 return _jpeg(chemin)
-            if tete[4:] == b'ftyp':
+            famille = courants.reconnaitre(tete)
+            if famille in ('webp', 'avif', 'gif'):
+                return _pillow(chemin, famille.upper())
+            if famille and tete[4:8] in (b'JXL ', b'jP  '):
+                return _boites(f)
+            if tete[4:8] == b'ftyp':
                 return _heif(chemin)
         except (struct.error, SyntaxError, ValueError, RuntimeError, EOFError) as e:
             raise Illisibles(textes.FORMAT) from e

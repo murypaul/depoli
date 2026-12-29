@@ -82,21 +82,9 @@ def _cause(chemin):
     return str(e.value)
 
 
-@pytest.mark.parametrize('nom, a, options, cause', [
-    ('cmjn.tif', np.zeros((8, 8, 4), np.uint8), dict(photometric='separated', extrasamples=None), textes.CMJN),
-    ('f.tif', np.zeros((8, 8, 3), np.float32), dict(photometric='rgb'), textes.FLOTTANT),
-    ('lab.tif', np.zeros((8, 8, 3), np.uint8), dict(photometric='cielab'), textes.LAB),
-    ('un.tif', np.zeros((8, 8), bool), dict(), textes.UN_BIT),
-    ('u32.tif', np.zeros((8, 8), np.uint32), dict(), textes.PROFONDEUR.format(32))])
-def test_non_gere(ecrire, nom, a, options, cause):
-    assert _cause(ecrire(nom, a, **options)) == cause
-
-
-def test_cmjn_jpeg_et_un_bit_png(tmp_path):
-    Image.new('CMYK', (8, 8)).save(tmp_path / 'c.jpg')
-    Image.new('1', (8, 8)).save(tmp_path / 'u.png')
-    assert _cause(tmp_path / 'c.jpg') == textes.CMJN
-    assert _cause(tmp_path / 'u.png') == textes.UN_BIT
+def test_non_gere(ecrire):
+    chemin = ecrire('c.tif', np.zeros((8, 8), np.complex64))
+    assert _cause(chemin) == textes.PROFONDEUR.format(64)
 
 
 @pytest.mark.parametrize('nom, options', [

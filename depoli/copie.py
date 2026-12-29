@@ -17,6 +17,7 @@ import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 
 import imagecodecs
 import numpy as np
@@ -44,12 +45,19 @@ def empeche(image):
     """Cause qui interdit la copie de cette image, ou ''."""
     if image is None or image.apercu:
         return textes.COPIE_ATTENDRE
+    if image.origine and image.origine.copie:
+        return image.origine.copie
     return textes.COPIE_NEF if image.nef else ''
 
 
 def tons_possibles(image):
     """Les tons se recalculent dans l'espace du fichier : il faut ses courbes et sa matrice."""
-    return not image.approchee
+    return not image.approchee and not image.origine
+
+
+def rapide_possible(image):
+    """Les niveaux réduits se calculent sur des codes : pas sur des valeurs étalées."""
+    return not image.origine
 
 
 def _plat(nom):
@@ -172,6 +180,13 @@ def profondeur(image, tons):
     return 16 if tons else image.bits_tableau
 
 
+def format_ecrit(image, tons):
+    """Profondeur de la copie, en toutes lettres."""
+    if image.origine:    # les valeurs du fichier, telles quelles
+        return textes.COPIE_FORMAT_DE.format(image.origine.profondeur)
+    return textes.COPIE_FORMAT.format(profondeur(image, tons))
+
+
 def _champs(image, source, pose, reglages, rogne=False):
     """Ce que la page TIFF reçoit, hors pixels."""
     canaux = image.valeurs.shape[2]
@@ -261,8 +276,15 @@ def _sous_repertoires(f, source, rogne=False):
         f.write(struct.pack('<HHQQ', balise, 16, 1, fin) if gros else struct.pack('<HHII', balise, 4, 1, fin))
 
 
+def _predit(dtype):
+    """Le prédicteur horizontal ne vaut que pour des entiers."""
+    return dtype.kind in 'ui'
+
+
 def _compresser(b):
     """Prédicteur horizontal (différence avec le pixel de gauche), puis deflate."""
+    if not _predit(b.dtype):
+        return imagecodecs.zlib_encode(np.ascontiguousarray(b), NIVEAU)
     ecart = b.copy()
     ecart[:, 1:] -= b[:, :-1]
     return imagecodecs.zlib_encode(ecart, NIVEAU)
@@ -307,7 +329,7 @@ def _ecrire(f, a, dtype, transformer, champs, icc, annule):
     try:
         with tifffile.TiffWriter(f, bigtiff=gros, byteorder='<') as tif:
             tif.write(flux, shape=(h, w, c) if c > 1 else (h, w), dtype=dtype, rowsperstrip=rangees,
-                      compression='adobe_deflate', predictor=True, iccprofile=icc, metadata=None,
+                      compression='adobe_deflate', predictor=_predit(dtype), iccprofile=icc, metadata=None,
                       software=False, **champs)
     finally:
         flux.close()
@@ -594,7 +616,9 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
         if reglages is not None and reglages == rendu.NEUTRE:
             reglages = None
         if reglages is not None and not tons_possibles(image):
-            raise Echec(textes.TONS_IMPOSSIBLES)
+            raise Echec(textes.TONS_CONVERTIS if image.origine else textes.TONS_IMPOSSIBLES)
+        if rapide and not rapide_possible(image):
+            raise Echec(textes.RAPIDE_ORIGINE)
         _intact(image)
         if existe(destination):
             raise Echec(textes.NOM_PRIS)
@@ -613,6 +637,9 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
             raise Echec(textes.METADONNEES) from None
         # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
         icc = source.icc or image.profil.octets or None
+        if image.origine:    # les valeurs du fichier, pas la copie étalée ; son profil, tel quel
+            icc = source.icc
+            image = replace(image, valeurs=image.origine.valeurs, origine=None)
         champs, inverse = _champs(image, source, pose, reglages, cadre is not None)
         transformer = None
         if reglages is not None:

@@ -44,20 +44,28 @@ def releve(vue):
     image = vue.images[k]
     if isinstance(image, rti.Rti):
         return textes.PIPETTE_RTI, False
+    if image.origine and not image.origine.mesure:
+        return textes.PIPETTE_PALETTE, False
     x0, y0, x1, y1 = vue.zone_visee(k, i, j)
     valeurs = image.zone(x0, y0, x1, y1)
     if valeurs is None:
         return textes.LECTURE, False
     m = pipette.mesurer(image, valeurs)
     x, y = image.coordonnees_fichier(i, j)
-    lignes = [textes.ZONE_PLACE.format(x, y, (x1 - x0) * (y1 - y0), image.bits)]
-    noms = textes.NOMS_MESURE if len(m.moyennes) == 3 else (textes.GRIS_MESURE,)
-    lignes += [textes.CANAL_MESURE.format(nom, textes.decimal(v), textes.decimal(e))
+    lignes = [textes.ZONE_PLACE.format(x, y, (x1 - x0) * (y1 - y0), image.dire_profondeur())]
+    noms = image.origine and image.origine.noms or (
+        textes.NOMS_MESURE if len(m.moyennes) == 3 else (textes.GRIS_MESURE,))
+    # des valeurs du fichier quelconques : chiffres significatifs, pas une décimale fixe
+    ecrire = (lambda v: textes.nombre(float(v))) if image.origine else textes.decimal
+    lignes += [textes.CANAL_MESURE.format(nom, ecrire(v), ecrire(e))
                for nom, v, e in zip(noms, m.moyennes, m.ecarts, strict=True)]
     if m.lab:    # + 0.0 : pas de « -0,0 »
         lignes.append(textes.LAB_D50.format(*(textes.decimal(round(v, 1) + 0.0) for v in m.lab)))
     else:
-        lignes.append(textes.LAB_ALPHA if m.cause == pipette.ALPHA else textes.LAB_PROFIL)
+        lignes.append({pipette.ALPHA: textes.LAB_ALPHA, pipette.ORIGINE: textes.LAB_ORIGINE}.get(m.cause,
+                                                                                            textes.LAB_PROFIL))
+    if m.exclus:
+        lignes.append(textes.NON_NUMERIQUES_EXCLUS.format(m.exclus))
     if image.sans_profil and m.lab:
         lignes.append(textes.SRGB_SUPPOSE)
     if m.alpha:
@@ -160,6 +168,8 @@ class Panneau(QWidget):
         self.v_local.setText(str(a.filtres.local))
         for c, b in enumerate(self.b_canaux):
             b.setChecked(a.filtres.canal == c)
+            image = v.images[v.actif]
+            b.setEnabled(not (image is not None and image.origine and image.origine.converti))
         self.b_regle.setChecked(a.regle)
         self.saisie.setVisible(a.regle)
         self.b_etalonner.setEnabled(len(v.points()) == 2)

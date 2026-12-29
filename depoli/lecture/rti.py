@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from depoli import couleur, noyau
+from depoli import couleur, noyau, textes
 from depoli.lecture import memoire
 from depoli.lecture.charge import PLUS_PETIT_NIVEAU, Charge, Source, allege, niveau_utile
 
@@ -61,7 +61,10 @@ class Rti:
     sans_profil = indisponible = True    # sRGB supposé ; ni histogramme ni zones écrêtées
     profil = couleur.SRGB
     matrice = couleur.SRGB.matrice
-    marques = histogramme = resolution = None
+    marques = histogramme = resolution = origine = None
+
+    def dire_profondeur(self):
+        return textes.BITS.format(self.bits)
 
     def __init__(self, chemin, plans, gain, base, modele, espace, format_, compression, signature, poids,
                  lumieres=None, sigma=None, coefficients=None, canal=None):
@@ -193,7 +196,7 @@ class Eclairage:
     sans_profil = calculee = True
     profil = couleur.SRGB
     matrice = couleur.SRGB.matrice
-    marques = None
+    marques = origine = None
     pages = 1
     bits = bits_tableau = 8
 

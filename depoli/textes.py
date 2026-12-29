@@ -9,8 +9,9 @@ OUVRIR_BOUTON = 'Ouvrir…'
 OUVRIR = 'Ouvrir'
 OUVRIR_TOUCHE = 'Ouvrir (Ctrl+O)'
 TITRE_OUVRIR = 'Ouvrir une image'
-FILTRE = ('Images et RTI (*.tif *.tiff *.jpg *.jpeg *.png *.heic *.heif *.bmp *.nef *.ptm *.rti *.hsh info.json);;'
-          'Tous les fichiers (*)')
+FILTRE = ('Images et RTI (*.tif *.tiff *.btf *.tf8 *.jpg *.jpeg *.jpe *.jfif *.png *.apng *.heic *.heif *.bmp *.nef '
+          '*.webp *.avif *.jxl *.gif *.jp2 *.j2k *.jpx *.j2c *.tga *.pcx *.ppm *.pgm *.pbm *.ico *.ptm *.rti *.hsh '
+          'info.json);;Tous les fichiers (*)')
 PLEIN_ECRAN = 'Plein écran'
 PLEIN_ECRAN_TOUCHE = 'Plein écran (F)'
 PRECEDENTE = 'Image précédente'
@@ -51,8 +52,9 @@ ALPHA = ' A {}'
 ILLISIBLE = '{}\n{}'
 CMJN = 'CMJN non géré'
 LAB = 'Lab non géré'
-FLOTTANT = 'Flottant non géré'
 UN_BIT = '1 bit non géré'
+FLOTTANT = 'Flottant non géré'
+PALETTE_REFUSEE = 'Palette non gérée'
 PROFONDEUR = '{} bits non géré'
 FORMAT = 'Format non géré'
 DEFECTUEUX = 'Fichier défectueux : {}'
@@ -69,6 +71,41 @@ RAPIDE_AFFICHE = "Une copie avec « Ouverture rapide » s'affiche"
 BANDES_TROP_GRANDES = 'Ouverture rapide impossible : bandes compressées trop grandes'
 ROTATION_BANDES = "Ouverture rapide impossible : quart de tour d'un fichier en bandes"
 NEF_SANS_APERCU = 'NEF sans aperçu JPEG en pleine définition'
+BRUT = "Fichier brut d'appareil non géré"
+VIGNETTE = 'Première page : vignette de {} × {}\nImage de {} × {} non lue'
+HDR = 'Image HDR ({}) non gérée'
+RECADRAGE = 'AVIF recadré (clap) non géré'
+ENCRES = 'Encres autres que CMJN non gérées'
+ALPHA_ASSOCIE = 'Alpha associé et valeurs hors de 0 à 1 non géré'
+
+BIT = '1 bit'
+BITS_FLOTTANTS = '{} bits flottants'
+BITS_SIGNES = '{} bits signés'
+MAXIMUM = 'maximum {}'
+ETALE = 'Affiché de {} à {}'
+NON_NUMERIQUES = ', NaN : {} en noir'
+NON_FINIS = ', infinis : {}'
+CMJN_PROFIL = 'CMJN converti par son profil'
+CMJN_SIMPLE = 'CMJN : conversion simple, sans profil'
+LAB_CONVERTI = 'Lab converti en sRGB'
+PALETTE = 'Palette'
+INDICE = 'indice'
+NOMS_CMJN = ('C', 'M', 'J', 'N')
+NOMS_LAB = ('L*', 'a*', 'b*')
+PIXEL_CANAUX = 'x {}, y {} : {}'
+PROFIL_ILLISIBLE = 'Illisible'
+PROFIL_AUCUN = 'Aucun'
+PROFIL_NON_APPLIQUE = '{} (non appliqué)'
+DIFF_ETALEMENTS = 'Différence impossible : étalements différents'
+STATISTIQUES_CONVERTIES = 'Histogramme et écrêtage indisponibles : valeurs converties pour l’écran'
+LAB_ORIGINE = 'L*a*b* : non calculé sur des valeurs converties'
+PIPETTE_PALETTE = 'Pipette indisponible pour une palette'
+NON_NUMERIQUES_EXCLUS = 'NaN et infinis non comptés : {}'
+TONS_CONVERTIS = 'Valeurs converties pour l’écran : tons non enregistrables'
+COPIE_PALETTE = 'Palette : pas de copie'
+COPIE_CMJN = 'CMJN : pas de copie'
+COPIE_LAB = 'Lab : pas de copie'
+COPIE_MAXIMUM = 'Valeur maximale propre au fichier : pas de copie'
 
 TOURNER_GAUCHE = 'Tourner à gauche'
 TOURNER_DROITE = 'Tourner à droite'
@@ -106,6 +143,8 @@ PLACE = 'Place nécessaire : {} Go au plus, libre : {} Go'
 TONS_IMPOSSIBLES = 'Profil non calculable : tons non enregistrables'
 COPIE_FICHIER = 'Fichier : {}'
 COPIE_FORMAT = 'TIFF {} bits, deflate'
+COPIE_FORMAT_DE = 'TIFF {}, deflate'
+RAPIDE_ORIGINE = 'Ouverture rapide impossible pour ces valeurs'
 COPIE_PAGE = 'Page 1 sur {} seulement'
 COPIE_CHANGER = 'Changer…'
 COPIE_ANNULER = 'Annuler'
@@ -218,7 +257,7 @@ ZONE_PX = '{} × {} px'
 ZONE_PETITE, ZONE_GRANDE = 'Pipette : zone plus petite', 'Pipette : zone plus grande'
 FIGER = 'Figer : Maj+clic'
 LIBERER = 'Figée : Maj+clic pour libérer'
-ZONE_PLACE = 'x {}, y {} : {} px, {} bits'
+ZONE_PLACE = 'x {}, y {} : {} px, {}'
 CANAL_MESURE = '{} {} ± {}'
 NOMS_MESURE = ('R', 'V', 'B')
 GRIS_MESURE = 'Gris'
@@ -457,3 +496,14 @@ def longueur(px, mm_par_px=None):
 def decimal(x, forme='.1f'):
     """Nombre à virgule."""
     return f'{x:{forme}}'.replace('.', ',')
+
+
+def nombre(x):
+    """Valeur lue dans un fichier : entière, ou à six chiffres significatifs."""
+    if isinstance(x, int):
+        return str(x)
+    if x != x:
+        return 'NaN'
+    if x in (float('inf'), float('-inf')):
+        return '+inf' if x > 0 else '-inf'
+    return f'{x:.6g}'.replace('.', ',')

@@ -77,6 +77,11 @@ def lignes(image, ecran):
     calcule = isinstance(image, rti.Rti)
     if calcule:
         profil = textes.PROFIL_SUPPOSE
+    if image.origine and (image.origine.converti or image.sans_profil and image.origine.profil):
+        # le profil du fichier ne décrit pas les codes affichés
+        nom_ = image.origine.profil
+        profil = textes.PROFIL_AUCUN if not nom_ else nom_ if image.origine.converti else (
+            textes.PROFIL_NON_APPLIQUE.format(nom_))
     if image.nef:
         format_ = textes.FORMAT_NEF
         if not image.sans_profil:
@@ -85,7 +90,7 @@ def lignes(image, ecran):
         (textes.FICHIER, nom(image.chemin)),
         (textes.DIMENSIONS, f'{L} × {H}'),
         (textes.DEFINITION, textes.MPX.format(textes.decimal(L * H / 1e6))),
-        (textes.PROFONDEUR_LIGNE, textes.PAR_CANAL.format(image.bits)),
+        (textes.PROFONDEUR_LIGNE, image.origine.profondeur if image.origine else textes.PAR_CANAL.format(image.bits)),
         (textes.FORMAT_LIGNE, format_),
         *([(textes.VARIANTE_LIGNE, image.variante), (textes.COEFFICIENTS, _coefficients(image))] if calcule else []),
         (textes.COMPRESSION, image.compression),
@@ -241,6 +246,8 @@ class Infos(QScrollArea):
         attente, action = '', ''
         if isinstance(image, rti.Rti):
             attente = textes.HISTOGRAMME_RTI
+        elif getattr(image, 'origine', None):
+            attente = textes.STATISTIQUES_CONVERTIES
         elif getattr(image, 'indisponible', False):
             attente = textes.HISTOGRAMME_ABSENT
         elif isinstance(image, zones.ImageZones) and not image.complet and image.histogramme is None:
@@ -251,7 +258,7 @@ class Infos(QScrollArea):
         self.calcul.setText(action)
         self.calcul.setAccessibleName(action)
         self.calcul.setVisible(bool(action))
-        self.ecretees.setEnabled(not isinstance(image, rti.Rti))
+        self.ecretees.setEnabled(not isinstance(image, rti.Rti) and not getattr(image, 'origine', None))
         self.histogramme.montrer(None if image is None else image.histogramme, attente)
         listes = [[] if i is None else lignes(i, ecran) for i in images]
         self.lignes = listes[actif]

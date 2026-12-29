@@ -124,6 +124,7 @@ def _page(chemin, taille):
             page = tif.pages.first
             if len(tif.pages) != 1 or (page.is_imagej and (tif.imagej_metadata or {}).get('images', 1) > 1):
                 raise Echec(textes.PLUSIEURS_PAGES)
+            formats.refuser_brut(tif)
             couleurs, alpha = formats.controler(page, taille)
             canaux = couleurs + bool(alpha)
             if page.photometric.name == 'YCBCR':
