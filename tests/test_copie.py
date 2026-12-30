@@ -101,7 +101,7 @@ def test_nom_propose(tmp_path):
     (tmp_path / 'vue 1_copie.tif').touch()
     (tmp_path / 'VUE 1_COPIE_2.TIF').touch()
     assert copie.proposer(source) == str(tmp_path / 'vue 1_copie_3.tif')
-    assert copie.en_tiff('x.jpg') == 'x.jpg.tif' and copie.en_tiff('x.TIFF') == 'x.TIFF'
+    assert copie.nommer('x.bmp', 'tif') == ('x.bmp.tif', 'tif') and copie.nommer('x.TIFF', 'png') == ('x.TIFF', 'tif')
 
 
 CAS = [('gris8', 'tif', 1, np.uint8, {}), ('gris16', 'tif', 1, np.uint16, {}), ('ga16', 'tif', 2, np.uint16, {}),

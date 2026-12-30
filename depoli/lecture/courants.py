@@ -289,6 +289,17 @@ def _entete_jp2(d):
     return flux, icc, espace, canaux
 
 
+def _sans_conversion(d):
+    """JP2 dont le décodeur ignore le profil : sinon il convertit les valeurs vers sRGB."""
+    d = bytearray(d)
+    for genre, a, b in _boites(d, 0, len(d)):
+        if genre == b'jp2h':
+            for g, x, _ in _boites(d, a, b):
+                if g == b'colr' and d[x] != 1:
+                    d[x] = 0    # méthode inconnue : boîte sautée
+    return bytes(d)
+
+
 def _jp2(donnees, annule):
     import imagecodecs
 
@@ -312,7 +323,7 @@ def _jp2(donnees, annule):
                 raise Illisible(textes.FORMAT)
             premul = genre == 2
     _exiger(x1 - x0, y1 - y0, n, 1 + (bits > 8), annule)
-    a = imagecodecs.jpeg2k_decode(bytes(donnees), numthreads=noyau.FILS)
+    a = imagecodecs.jpeg2k_decode(_sans_conversion(donnees) if icc else bytes(donnees), numthreads=noyau.FILS)
     genre = ('JPEG 2000', 'JPEG 2000', None)
     if bits < 8:    # 1 à 7 bits : répétés sur 8, la valeur se retrouve par décalage
         porte = np.zeros_like(a)

@@ -30,7 +30,7 @@ Ce que l'écran ne montre pas tel quel est écrit dans la barre d'état :
 - aperçu d'un brut ; canaux ou calques d'un fichier qui ne sont pas montrés ; transparence d'un PSD, montrée sur blanc ; références externes d'un SVG, ignorées ;
 - ni histogramme ni zones écrêtées pour ces images. La différence de deux étalements différents est refusée.
 
-La copie d'un TIFF, EXR ou FITS flottant, signé ou de 32 bits garde ses valeurs ; les cartes d'en-tête d'un FITS ou d'un EXR n'y sont pas reprises. Elle n'est pas proposée pour un brut, un SVG, un XCF, une palette, le CMJN, le Lab, un FITS mis à l'échelle, un EXR montré en partie, ni un PSD avec transparence.
+La copie d'un TIFF, EXR ou FITS flottant, signé ou de 32 bits s'écrit en TIFF et garde ses valeurs ; les cartes d'en-tête d'un FITS ou d'un EXR n'y sont pas reprises. Elle n'est pas proposée pour un brut, un SVG, un XCF, une palette, le CMJN, le Lab, un FITS mis à l'échelle, un EXR montré en partie, ni un PSD avec transparence.
 
 Non gérés : images HDR en courbe PQ ou HLG, développement des bruts, XCF à groupes ou à autres modes de fusion, lames SVS en JPEG 2000 YCbCr, FITS compressé, EXR à plusieurs parties ou profond, PDF. Un message indique la cause.
 
@@ -79,7 +79,11 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 
 ## Copies
 
-- Enregistrer une copie : nouveau fichier TIFF, avec ou sans les réglages d'affichage. Tons recalculés : écrite en 16 bits.
+- Enregistrer une copie : nouveau fichier TIFF, PNG, JPEG XL, JPEG 2000, WebP ou JPEG, avec ou sans les réglages d'affichage. Le format de l'original est proposé quand il peut porter l'image.
+  - PNG, JPEG XL, JPEG 2000 et WebP : sans perte. WebP : 8 bits, couleur seulement. JPEG : avec perte, qualité 95 au départ, sans alpha.
+  - Tons recalculés : écrits en 16 bits, en 8 bits en WebP et JPEG.
+  - JPEG vers JPEG sans rognage ni tons : sans recompression, seule l'orientation change.
+  - Profil ICC, résolution, EXIF et XMP repris. IPTC : TIFF, JPEG 2000 et JPEG. Ce qui ne sera pas repris est dit avant l'écriture.
 - Rogner (X) : un cadre tracé sur l'image, réglable à la souris, aux flèches ou en pixels. La copie ne garde que cette partie, sans changer les valeurs, avec le profil, la résolution et les métadonnées ; dimensions, repères et vignettes de l'image entière sont retirés. Espace + glisser déplace la vue. Non proposé en comparaison, ni pour un RTI, un brut ou un SVG.
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.

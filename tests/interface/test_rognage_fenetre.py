@@ -1,5 +1,6 @@
 """Lot 19, fenêtre : l'outil « Rogner », son cadre, son panneau et le dialogue de copie."""
 import fabrique
+import imagecodecs
 import numpy as np
 import pytest
 import tifffile
@@ -279,9 +280,9 @@ def test_e19_05_dialogue(fenetre, qtbot, ecrire, tmp_path):
     d = w.copies.dialogue
     assert d.c_cadre.isChecked() and d.c_cadre.text() == textes.COPIE_ROGNER.format(120, 80)
     assert textes.COPIE_DIMENSIONS.format(120, 80) in d.format.text()
-    assert d.destination == str(tmp_path / 'a_rognage.tif') and textes.RESUME_ROGNAGE in d.resume.text().lower()
+    assert d.destination == str(tmp_path / 'a_rognage.png') and textes.RESUME_ROGNAGE in d.resume.text().lower()
     d.c_cadre.setChecked(False)
-    assert d.destination == str(tmp_path / 'a_copie.tif') and d.cadre_choisi() is None
+    assert d.destination == str(tmp_path / 'a_copie.png') and d.cadre_choisi() is None
     assert textes.COPIE_DIMENSIONS.format(400, 300) in d.format.text()
     d.reject()
     touche(w, Qt.Key_Escape)
@@ -297,7 +298,7 @@ def test_e19_05_dialogue(fenetre, qtbot, ecrire, tmp_path):
     d.c_rotation.setChecked(True)
     with qtbot.waitSignal(w.copies.ecrit, timeout=5000):
         d.accept()
-    lu = lire_tiff(tmp_path / 'a_rognage.tif')[0]
+    lu = imagecodecs.png_decode((tmp_path / 'a_rognage.png').read_bytes())    # le format de l'original
     np.testing.assert_array_equal(lu, np.rot90(a[50:130, 100:220], -1))
 
 
@@ -305,7 +306,8 @@ def test_e19_09_sans_cadre_rien_ne_change(fenetre, qtbot, ecrire, tmp_path):
     w, a = ouvrir(fenetre, ecrire)
     w.copies.ouvrir()
     d = w.copies.dialogue
-    assert d.c_cadre is None and d.destination.endswith('a_copie.tif') and ' px' not in d.format.text()
+    assert d.c_cadre is None and d.destination.endswith('a_copie.png')
+    assert textes.COPIE_DIMENSIONS.format(400, 300) in d.format.text()
     d.reject()
     touche(w, Qt.Key_Escape)
     avant = pixels(w.vue.grab())

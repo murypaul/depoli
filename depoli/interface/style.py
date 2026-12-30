@@ -48,6 +48,8 @@ QLabel#modifie { color: #e0c48c; }
 QPushButton#pas_a_pas { min-height: 24px; min-width: 16px; padding: 2px 6px; }
 QPushButton#plein_texte:checked { background: #d0d0d0; color: #1a1a1a; }
 QWidget#segment { background: #1e1e1e; border-radius: 8px; }
+QWidget#segment QPushButton:checked:disabled { background: #464646; color: #a8a8a8; }
+QWidget#filet { background: #464646; }
 QLabel#mention { background: #262626; border-radius: 6px; padding: 3px 8px; }
 QLineEdit { background: #1e1e1e; color: #ededed; border: 1px solid #464646; border-radius: 6px; padding: 4px 6px; }
 QLineEdit:focus { border-color: #d0d0d0; }

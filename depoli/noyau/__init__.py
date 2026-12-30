@@ -54,7 +54,7 @@ def bibliotheque():
         lib.depoli_reduire.argtypes = [p, n, n, p, i]
         lib.depoli_marquer.argtypes = [p, n, n, p, n, n, p, d, d, p, i]
         lib.depoli_moitie.argtypes = [p, i, i, i, n, n, p, n, p, i]
-        lib.depoli_copier.argtypes = [p, i, i, i, n, p, n, p, d, d, p, p, p, n, p, i]
+        lib.depoli_copier.argtypes = [p, i, i, i, n, p, n, p, d, d, p, p, p, n, n, p, i]
         lib.depoli_repartir.argtypes = [p, n, i, p, p, n, i]
         lib.depoli_reduire_plans.argtypes = [p, i, n, n, p, i]
         lib.depoli_eclairer.argtypes = [p, i, n, n, n, n, n, n, p, p, p, p, p, p, i, ctypes.c_float, p, p, i]
@@ -105,16 +105,17 @@ def marquer(marques, a, etendue, dst, couleurs, fils=FILS):
                                   etendue[0], etendue[1], c.ctypes.data, fils)
 
 
-def copier(px, assoc, il, lum, gain, k, vers, retour, ol, fils=FILS):
-    """Tons de la copie : codes du fichier (h, w, c) vers codes de 16 bits du même espace (voir les sources C)."""
+def copier(px, assoc, il, lum, gain, k, vers, retour, ol, fils=FILS, maxi=65535):
+    """Tons de la copie : codes du fichier (h, w, c) vers codes du même espace, de 0 à `maxi`, en
+    entiers de 16 bits (voir les sources C)."""
     px = np.ascontiguousarray(px)
     d = np.empty(px.shape, np.uint16)
     il, ol, vers, retour = (np.ascontiguousarray(t, np.float64) for t in (il, ol, vers, retour))
     lum = None if lum is None else np.ascontiguousarray(lum, np.float64)
     bibliotheque().depoli_copier(px.ctypes.data, px.dtype == np.uint16, px.shape[2], assoc, px.shape[0] * px.shape[1],
                                  il.ctypes.data, il.shape[1], None if lum is None else lum.ctypes.data, gain, k,
-                                 vers.ctypes.data, retour.ctypes.data, ol.ctypes.data, ol.shape[1], d.ctypes.data,
-                                 fils)
+                                 vers.ctypes.data, retour.ctypes.data, ol.ctypes.data, ol.shape[1], maxi,
+                                 d.ctypes.data, fils)
     return d
 
 

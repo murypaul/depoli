@@ -87,7 +87,8 @@ def test_dialogue(ecrire, qtbot, fenetre, monkeypatch):
     assert d.isVisible() and d.c_rotation.isChecked() and d.c_rotation.isEnabled()
     assert d.c_tons.isEnabled() and not d.c_tons.isChecked()
     assert d.resume.text() == 'Rotation de 90° à droite, exposition +0,5 IL'
-    assert d.destination == str(source.parent / 'a_copie.tif') and d.format.text() == 'TIFF 16 bits, deflate'
+    assert d.destination == str(source.parent / 'a_copie.tif')
+    assert d.format.text().startswith('TIFF 16 bits, sans perte')
     assert d.focusWidget() is d.annuler
     assert d.choix() == (DROITE, None)
     options = []
@@ -131,9 +132,9 @@ def test_case_des_tons(ecrire, qtbot, fenetre):
     w.copies.ouvrir()
     d = w.copies.dialogue
     assert not d.c_rotation.isEnabled() and not d.c_rotation.isChecked() and not d.c_tons.isChecked()
-    assert d.format.text() == 'TIFF 8 bits, deflate'
+    assert d.format.text().startswith('TIFF 8 bits, sans perte')
     d.c_tons.setChecked(True)
-    assert d.format.text() == 'TIFF 16 bits, deflate'
+    assert d.format.text().startswith('TIFF 16 bits, sans perte')
     d.valider.click()
     finir(qtbot, w)
     lu = lire_tiff(source.parent / 'a_copie.tif')[0]

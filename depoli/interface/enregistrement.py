@@ -2,27 +2,40 @@
 import os
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QVBoxLayout,
     QWidget,
 )
 
 from depoli import cadre as cadres
-from depoli import copie, rendu, textes
+from depoli import copie, formats_copie, rendu, textes
 from depoli.filtres import AUCUN
 from depoli.interface.vue import DIFFERENCE
-from depoli.interface.widgets import Nom, bouton, bouton_dialogue, bulle, case_dialogue, discret, flottant, titre
-from depoli.lecture import zones
+from depoli.interface.widgets import (
+    Curseur,
+    Nom,
+    Valeur,
+    bouton,
+    bouton_dialogue,
+    bulle,
+    case_dialogue,
+    discret,
+    flottant,
+    titre,
+)
+from depoli.lecture import balises, zones
 from depoli.lecture.erreurs import Annule
 from depoli.orientation import DROIT
 
 DUREE_AVIS = 4000    # ms
+LARGEUR = 560        # du dialogue
 
 
 def resume(pose, reglages, rogne=False):
@@ -43,6 +56,78 @@ def resume(pose, reglages, rogne=False):
     return texte[0].upper() + texte[1:]
 
 
+class Formats(QWidget):
+    """Les formats côte à côte, un seul choisi. Tab mène au choisi, les flèches passent à un autre."""
+
+    choisi = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName('segment')
+        self.setAttribute(Qt.WA_StyledBackground)
+        boite = QHBoxLayout(self)
+        boite.setContentsMargins(2, 2, 2, 2)
+        boite.setSpacing(2)
+        self.boutons = {}
+        for cle in formats_copie.FORMATS:
+            b = bouton(textes.FORMATS[cle], coche=True)
+            b.clicked.connect(lambda _=False, cle=cle: self.choisi.emit(cle))
+            b.installEventFilter(self)
+            boite.addWidget(b, 1)
+            self.boutons[cle] = b
+
+    def montrer(self, cle, causes):
+        """`cle` choisi ; causes : {format: pourquoi il est grisé, ou ''}."""
+        entree = cle if not causes[cle] else next(f for f in formats_copie.FORMATS if not causes[f])
+        for f, b in self.boutons.items():
+            b.setChecked(f == cle)
+            b.setEnabled(not causes[f])
+            b.setToolTip(causes[f])
+            b.setFocusPolicy(Qt.StrongFocus if f == entree else Qt.ClickFocus)
+
+    def eventFilter(self, objet, e):
+        pas = {Qt.Key_Left: -1, Qt.Key_Up: -1, Qt.Key_Right: 1, Qt.Key_Down: 1}
+        if e.type() != QEvent.KeyPress or e.key() not in pas:
+            return False
+        libres = [f for f, b in self.boutons.items() if b.isEnabled()]
+        ici = next(f for f, b in self.boutons.items() if b is objet)
+        cible = libres[(libres.index(ici) + pas[e.key()]) % len(libres)]
+        self.choisi.emit(cible)
+        self.boutons[cible].setFocus(Qt.TabFocusReason)
+        return True
+
+
+class Metadonnees(QObject):
+    """Balises de l'original, lues hors du fil de l'interface (un fichier du NAS peut être long à répondre)."""
+
+    lues = Signal(object)    # Balises, ou False si elles sont illisibles
+
+    def __init__(self, parent, chemin):
+        super().__init__(parent)
+        self.chemin = chemin
+
+    def lancer(self):
+        threading.Thread(target=self._lire, daemon=True).start()
+
+    def _lire(self):
+        try:
+            source = balises.lire(self.chemin)
+        except Exception:    # illisibles, fichier parti : le dialogue le dit
+            source = False
+        try:
+            self.lues.emit(source)
+        except RuntimeError:    # la fenêtre a disparu entre-temps
+            pass
+
+
+def _filet():
+    w = QWidget()
+    w.setObjectName('filet')
+    w.setAttribute(Qt.WA_StyledBackground)
+    w.setFixedHeight(1)
+    return w
+
+
 class Dialogue(QDialog):
     """Ce qui sera écrit, et où. `image`, `pose`, `reglages` : l'état au moment de l'ouverture ; `cadre` : celui de
     l'image, coché d'avance si `rogner`."""
@@ -52,15 +137,18 @@ class Dialogue(QDialog):
         self.image, self.pose, self.reglages = image, pose, reglages
         self.cadre = cadre
         rogner = rogner and cadre is not None
-        self._propose_rogne, self._choisi = rogner, False
-        self.destination = copie.proposer(image.chemin, textes.NOM_ROGNAGE if rogner else None)
+        self.destination, self._propose, self._choisi = '', None, False
+        self.cle, self._format_choisi = 'tif', False
+        self._source = None    # métadonnées, lues quand un format peut en perdre
+        self._lecture = None
         self.setWindowTitle(textes.COPIE)
         self.setModal(True)
         fond = QFrame()
         fond.setObjectName('dialogue')
+        fond.setFixedWidth(LARGEUR)
         boite = QVBoxLayout(fond)
         boite.setContentsMargins(22, 18, 22, 18)
-        boite.setSpacing(10)
+        boite.setSpacing(8)
         self.resume = discret(resume(pose, reglages, rogner))
         self.resume.setWordWrap(True)
         boite.addWidget(titre(textes.COPIE))
@@ -72,31 +160,61 @@ class Dialogue(QDialog):
             self.calcule = discret(textes.COPIE_RTI.format(textes.RENDUS[image.cle[1]].lower()))
             boite.addWidget(self.calcule)
 
+        boite.addSpacing(6)
+        boite.addWidget(discret(textes.FORMAT))
+        self.formats = Formats()
+        self.formats.choisi.connect(self.choisir_format)
+        boite.addWidget(self.formats)
+        self.refus = discret()
+        self.refus.setWordWrap(True)
+        boite.addWidget(self.refus)
+
+        self.rangee_qualite = QWidget()
+        rangee = QHBoxLayout(self.rangee_qualite)
+        rangee.setContentsMargins(0, 0, 0, 0)
+        rangee.setSpacing(10)
+        self.qualite = Curseur(1, 100, 1, formats_copie.QUALITE)
+        self.qualite.setValue(formats_copie.QUALITE)
+        self.qualite.setFixedWidth(260)
+        self.qualite.setAccessibleName(textes.QUALITE)
+        valeur = Valeur(self.qualite, '100')
+        valeur.setText(str(formats_copie.QUALITE))
+        self.qualite.valueChanged.connect(lambda v: valeur.setText(str(v)))
+        for w in (discret(textes.QUALITE), self.qualite, valeur):
+            rangee.addWidget(w)
+        rangee.addStretch()
+        boite.addWidget(self.rangee_qualite)
+
+        boite.addSpacing(6)
+        boite.addWidget(discret(textes.MODIFICATIONS))
+        self.c_rotation = case_dialogue(textes.COPIE_ROTATION)
+        self.c_rotation.setChecked(pose != DROIT)
+        self.c_rotation.setEnabled(pose != DROIT)
         self.c_cadre = None
         if cadre is not None:
             self.c_cadre = case_dialogue()
             self.c_cadre.setChecked(rogner)
-            boite.addWidget(self.c_cadre)
-        self.c_rotation = case_dialogue(textes.COPIE_ROTATION)
-        self.c_rotation.setChecked(pose != DROIT)
-        self.c_rotation.setEnabled(pose != DROIT)
         self.c_tons = case_dialogue(textes.COPIE_TONS)    # jamais coché d'avance
         actifs = (reglages.exposition, reglages.contraste, reglages.negatif, reglages.gris)
         possibles = copie.tons_possibles(image)
         self.c_tons.setEnabled(any(actifs) and possibles)
-        note = discret(textes.COPIE_RECALCULEES if possibles else textes.TONS_CONVERTIS if image.origine
-                       else textes.TONS_IMPOSSIBLES)
-        note.setContentsMargins(26, 0, 0, 0)
+        for w in (self.c_rotation, self.c_cadre, self.c_tons):
+            if w is not None:
+                boite.addWidget(w)
+        if not possibles:
+            note = discret(textes.TONS_CONVERTIS if image.origine else textes.TONS_IMPOSSIBLES)
+            note.setContentsMargins(26, 0, 0, 0)
+            boite.addWidget(note)
+
         # une image qui ne s'affiche pas ne s'écrit que morceau par morceau
         self.hors = image is parent.vue.hors[parent.vue.actif]
         self.c_rapide = case_dialogue(textes.RAPIDE)
         self.c_rapide.setChecked(self.hors)
         self.c_rapide.setEnabled(not self.hors and copie.rapide_possible(image))
-        note_rapide = discret(textes.RAPIDE_NOTE)
-        note_rapide.setContentsMargins(26, 0, 0, 0)
-        for w in (self.c_rotation, self.c_tons, note, self.c_rapide, note_rapide):
-            boite.addWidget(w)
-        for case in (self.c_cadre, self.c_rotation, self.c_tons, self.c_rapide):
+        self.filet = _filet()
+        boite.addWidget(self.filet)
+        boite.addWidget(self.c_rapide)
+        for case in (self.c_rotation, self.c_cadre, self.c_tons, self.c_rapide):
             if case is not None:
                 case.toggled.connect(lambda _: self._dire())
 
@@ -108,11 +226,16 @@ class Dialogue(QDialog):
         boite.addSpacing(6)
         boite.addLayout(ligne)
         self.format = discret()
-        self.erreur = QLabel()
-        self.erreur.setObjectName('modifie')
-        self.erreur.setWordWrap(True)
+        self.format.setWordWrap(True)
+        self.attente = discret(textes.METADONNEES_LECTURE)
+        self.avertissements, self.erreur = QLabel(), QLabel()
         boite.addWidget(self.format)
-        boite.addWidget(self.erreur)
+        boite.addWidget(self.attente)
+        for libelle in (self.avertissements, self.erreur):
+            libelle.setObjectName('modifie')
+            libelle.setTextFormat(Qt.PlainText)
+            libelle.setWordWrap(True)
+            boite.addWidget(libelle)
 
         actions = QHBoxLayout()
         actions.addStretch()
@@ -120,24 +243,22 @@ class Dialogue(QDialog):
         self.valider = bouton_dialogue(textes.COPIE_VALIDER, self.accept)
         actions.addWidget(self.annuler)
         actions.addWidget(self.valider)
+        boite.addSpacing(6)
         boite.addLayout(actions)
         dehors = QVBoxLayout(self)
         dehors.setContentsMargins(0, 0, 0, 0)
+        dehors.setSizeConstraint(QLayout.SetFixedSize)    # suit les éléments qui paraissent et disparaissent
         dehors.addWidget(fond)
-        self.setMinimumWidth(520)
         self._dire()
         self.annuler.setFocus()    # Entrée n'écrit pas sans un choix
 
     def _dire_cadre(self):
-        """Libellé de la case, résumé, nom proposé et copie par morceaux suivent le cadre."""
+        """Libellé de la case, résumé et copie par morceaux suivent le cadre."""
         rogne = self.c_cadre.isChecked()
         image, pose = self.image, self.choix()[0]
         vu = cadres.tourner(self.cadre, pose, image.largeur, image.hauteur)
         self.c_cadre.setText(textes.COPIE_ROGNER.format(vu.largeur, vu.hauteur))
         self.resume.setText(resume(self.pose, self.reglages, rogne))
-        if rogne != self._propose_rogne and not self._choisi:
-            self._propose_rogne = rogne
-            self.destination = copie.proposer(image.chemin, textes.NOM_ROGNAGE if rogne else None)
         if self.hors:    # un cadre qui tient en mémoire se lit d'un bloc
             oblige = not (rogne and image.tient(self.cadre))
             if oblige or not self.c_rapide.isEnabled():
@@ -149,29 +270,114 @@ class Dialogue(QDialog):
     def cadre_choisi(self):
         return self.cadre if self.c_cadre is not None and self.c_cadre.isChecked() else None
 
+    def rapide(self):
+        return self.cle == 'tif' and self.c_rapide.isChecked()
+
+    def choisir_format(self, cle):
+        self.cle, self._format_choisi = cle, True
+        self._dire()
+
+    def _nommer(self):
+        """Le nom proposé suit le cadre et le format ; un nom choisi ne change que d'extension."""
+        ext = formats_copie.extension(self.cle, self.image.chemin)
+        if not self._choisi:
+            cle = textes.NOM_ROGNAGE if self.cadre_choisi() else None, ext
+            if cle != self._propose:
+                self._propose, self.destination = cle, copie.proposer(self.image.chemin, *cle)
+        elif formats_copie.du_nom(self.destination) != self.cle:
+            self.destination = os.path.splitext(self.destination)[0] + ext
+
+    def _pertes(self):
+        """(métadonnées que le format ne reprend pas, cause si elles sont illisibles, lecture en cours)."""
+        image = self.image
+        if getattr(image, 'calculee', False):
+            return [], '', False
+        if self._source is None:
+            if self._lecture is None:
+                # rattaché à la fenêtre : le fil peut finir après le dialogue
+                self._lecture = Metadonnees(self.parent(), image.chemin)
+                self._lecture.lues.connect(self._recevoir, Qt.QueuedConnection)
+                self._lecture.lues.connect(self._lecture.deleteLater, Qt.QueuedConnection)
+                self._lecture.lancer()
+            return [], '', True
+        if self._source is False:
+            return [], textes.METADONNEES, False
+        icc = self._source.icc or image.profil.octets or None
+        rogne = self.cadre_choisi() is not None
+        return formats_copie.pertes(self.cle, self._source, image, icc, rogne), '', False
+
+    def _recevoir(self, source):
+        self._source = source
+        self._dire()
+
     def _dire(self):
         if self.cadre is not None:
             self._dire_cadre()
+        image = self.image
+        pose, reglages = self.choix()
+        cadre = self.cadre_choisi()
+        tons = reglages is not None and reglages != rendu.NEUTRE
+        causes = {f: formats_copie.empeche(f, image, pose, cadre, tons) for f in formats_copie.FORMATS}
+        if not self._format_choisi:    # celui de l'original s'il peut porter l'image ; rien n'est retenu
+            origine = formats_copie.de_l_original(image)
+            self.cle = origine if origine and not causes[origine] else 'tif'
+        cle = self.cle
+        self.formats.montrer(cle, causes)
+        groupes = {}
+        for f, cause in causes.items():
+            if cause:
+                groupes.setdefault(cause[0].lower() + cause[1:], []).append(textes.FORMATS[f])
+        self.refus.setText('\n'.join(textes.FORMAT_REFUS.format(', '.join(n), c) for c, n in groupes.items()))
+        self.refus.setVisible(bool(groupes))
+        self._nommer()
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(bulle(self.destination))
-        details = [copie.format_ecrit(self.image, self.c_tons.isChecked())]
-        if self.cadre is not None:    # ce qui sera écrit, entier ou rogné
-            garde = self.cadre_choisi() or cadres.Cadre(0, 0, self.image.largeur, self.image.hauteur)
-            details.append(textes.COPIE_DIMENSIONS.format(
-                *cadres.tournees(self.choix()[0], garde.largeur, garde.hauteur)))
-        if self.image.pages > 1:
-            details.append(textes.COPIE_PAGE.format(self.image.pages))
+
+        recopie = formats_copie.sans_recompression(cle, image, cadre, tons)
+        self.rangee_qualite.setVisible(cle == 'jpg' and not recopie)
+        self.filet.setVisible(cle == 'tif')
+        self.c_rapide.setVisible(cle == 'tif')
+
+        bits = formats_copie.profondeur(cle, image, tons)
+        # les valeurs propres au fichier s'écrivent telles quelles
+        profondeur = image.origine.profondeur if image.origine and cle == 'tif' else textes.BITS.format(bits)
+        perte = textes.SANS_RECOMPRESSION if recopie else textes.AVEC_PERTE if cle == 'jpg' else textes.SANS_PERTE
+        garde = cadre or cadres.Cadre(0, 0, image.largeur, image.hauteur)
+        details = [textes.COPIE_FORMAT.format(textes.FORMATS[cle], profondeur, perte),
+                   textes.COPIE_DIMENSIONS.format(*cadres.tournees(pose, garde.largeur, garde.hauteur))]
+        if image.pages > 1 and not recopie:    # la recopie garde tout le fichier
+            details.append(textes.COPIE_PAGE.format(image.pages))
         self.format.setText('   '.join(details))
-        cause = textes.NOM_PRIS if copie.existe(self.destination) else ''
-        if not cause and self.c_rapide.isChecked() and isinstance(self.image, zones.HorsMemoire):
-            cause = self.image.empeche_copie(self.choix()[0], self.cadre_choisi())
+
+        avis, illisible, attente = [], '', False
+        if not recopie:
+            if bits == 8 and not image.origine and image.bits > 8:
+                avis.append(textes.REDUITS.format(image.bits))
+            if tons:
+                avis.append(textes.TONS_8_BITS if bits == 8 else textes.COPIE_RECALCULEES)
+            if cle == 'jpg' and formats_copie.de_l_original(image) == 'jpg':
+                avis.append(textes.RECOMPRESSE)
+            if cle != 'tif' and not causes[cle]:
+                pertes, illisible, attente = self._pertes()
+                if pertes:
+                    avis.append(textes.NON_REPRIS.format(', '.join(pertes)))
+        self.avertissements.setText('\n'.join(avis))
+        self.avertissements.setVisible(bool(avis))
+
+        cause = causes[cle] or (textes.NOM_PRIS if copie.existe(self.destination) else illisible)
+        if not cause and self.rapide() and isinstance(image, zones.HorsMemoire):
+            cause = image.empeche_copie(pose, cadre)
         self.erreur.setText(cause)
         self.erreur.setVisible(bool(cause))
-        self.valider.setEnabled(not cause)
+        self.attente.setVisible(attente)
+        self.valider.setEnabled(not cause and not attente)
 
     def demander_destination(self):
+        filtres = {f: textes.FILTRE_COPIE.format(textes.FORMATS[f], ' '.join('*' + e for e in connues))
+                   for f, connues in formats_copie.EXTENSIONS.items()}
         # sans confirmation de remplacement : un nom pris est refusé, jamais remplacé
-        d = QFileDialog(self, textes.COPIE, os.path.dirname(self.destination), textes.FILTRE_COPIE)
+        d = QFileDialog(self, textes.COPIE, os.path.dirname(self.destination), ';;'.join(filtres.values()))
+        d.selectNameFilter(filtres[self.cle])
         d.setAcceptMode(QFileDialog.AcceptSave)
         d.setOption(QFileDialog.DontConfirmOverwrite)
         d.setLabelText(QFileDialog.Accept, textes.COPIE_CHOISIR)
@@ -184,8 +390,8 @@ class Dialogue(QDialog):
     def choisir(self):
         chemin = self.demander_destination()
         if chemin:
-            self.destination = copie.en_tiff(os.path.abspath(chemin))
-            self._choisi = True
+            self.destination, self.cle = copie.nommer(os.path.abspath(chemin), self.cle)
+            self._choisi = self._format_choisi = True
             self._dire()
 
     def choix(self):
@@ -209,15 +415,15 @@ class Ecriture(QObject):
     def occupe(self):
         return self._fil is not None
 
-    def lancer(self, image, destination, pose, reglages, rapide=False, cadre=None):
+    def lancer(self, image, destination, pose, reglages, rapide=False, cadre=None, qualite=formats_copie.QUALITE):
         self.annule = threading.Event()
         self.destination = destination
         # pas un fil démon : à la sortie, Python attend qu'il ait retiré son fichier provisoire
         self._fil = threading.Thread(target=self._travailler, args=(image, destination, pose, reglages, self.annule,
-                                                                    rapide, cadre))
+                                                                    rapide, cadre, qualite))
         self._fil.start()
 
-    def _travailler(self, image, destination, pose, reglages, annule, rapide, cadre):
+    def _travailler(self, image, destination, pose, reglages, annule, rapide, cadre, qualite):
         dit = 0
 
         def avancer(part):
@@ -227,7 +433,8 @@ class Ecriture(QObject):
                 self.avance.emit(dit)
 
         try:
-            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer, cadre)
+            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer, cadre,
+                                         qualite)
         except Annule:
             resultat = None
         except copie.Echec as e:
@@ -334,7 +541,7 @@ class Enregistrement(QObject):
         if self.ecriture.occupe() or self.autre_ecriture():
             return
         self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
-        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.c_rapide.isChecked(), d.cadre_choisi())
+        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.rapide(), d.cadre_choisi(), d.qualite.value())
         self.change.emit()
         self.fenetre.setFocus()
 

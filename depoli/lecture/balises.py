@@ -18,6 +18,10 @@ from depoli.lecture import courants, elagage, formats
 REPRISES = (269, 270, 271, 272, 285, 305, 306, 315, 316, 700, 18246, 18249, 33432, 33723,
             40091, 40092, 40093, 40094, 40095)
 EXIF, GPS = 34665, 34853
+# boîtes « uuid » d'un JP2
+UUID_EXIF = b'JpgTiffExif->JP2'
+UUID_XMP = bytes.fromhex('be7acfcb97a942e89c71999491e3afac')
+UUID_IPTC = bytes.fromhex('33c7a4d2b81d4723a0baf1a3e097ad38')
 # EXIF : note du fabricant (positions absolues), interopérabilité, dimensions (changent avec la rotation)
 EXIF_LAISSEES = (37500, 40965, 40962, 40963)
 # en plus, pour une partie de l'image : zone et place du sujet, remplissage (restes possibles d'une miniature)
@@ -238,8 +242,8 @@ def _pillow(chemin, format_):
 
 
 def _boites(f):
-    """JPEG XL et JP2 en conteneur : EXIF et XMP de leurs boîtes."""
-    exif, xmp = None, None
+    """JPEG XL et JP2 en conteneur : EXIF, XMP et IPTC de leurs boîtes."""
+    exif, xmp, iptc = None, None, None
     fin = f.seek(0, os.SEEK_END)
     position = 0
     while position + 8 <= fin:
@@ -260,9 +264,18 @@ def _boites(f):
                 exif = octets[4 + int.from_bytes(octets[:4], 'big'):]
             elif genre == b'xml ':
                 xmp = octets
+        elif genre == b'uuid' and 16 <= taille - tete <= ENTREE_MAXI:    # JP2
+            uuid, octets = f.read(16), f.read(taille - tete - 16)
+            if uuid == UUID_EXIF:
+                exif = octets
+            elif uuid == UUID_XMP:
+                xmp = octets
+            elif uuid == UUID_IPTC:
+                iptc = octets
         position += taille
     sortie = _bloc_exif(exif)
     _ajouter(sortie, 700, xmp)
+    _ajouter(sortie, 33723, iptc, 7)
     return sortie
 
 

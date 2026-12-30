@@ -16,7 +16,10 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `filtres.py` | outils d'analyse sur les couleurs et les tons : `Filtres`, statistiques figées (`Mesure`) |
 | `pipette.py` | mesure d'une zone : moyenne, écart type, L*a*b* |
 | `applications.py` | applications qui ouvrent un type de fichier (`.desktop`, `mimeapps.list`), ligne de commande |
-| `copie.py` | copie TIFF (bandes, ou tuiles et pyramide) : un nouveau fichier, relu puis mis en place sans écrasement |
+| `copie.py` | copie : un nouveau fichier, relu puis mis en place sans écrasement ; TIFF (bandes, ou tuiles et pyramide) |
+| `formats_copie.py` | PNG, JPEG XL, JPEG 2000, WebP, JPEG : ce que chacun porte, écriture, relecture |
+| `conteneurs.py` | octets : bloc EXIF, segments JPEG, morceaux PNG, boîtes JP2 |
+| `jxl_ecriture.py` | JPEG XL par libjxl (ctypes) |
 | `acceleration.py` | pyramide ajoutée à un TIFF : refus, fichier neuf, preuve, attributs |
 | `remplacement.py` | **seul module qui remplace un fichier de l'opérateur** : renommages sans écrasement, reprise après un arrêt |
 | `tiff_brut.py` | répertoires TIFF octet par octet, sans interprétation |
@@ -31,7 +34,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `commun.h` | lecture d'un pixel en lumière linéaire, partagée |
 | `rendu.c` | pixels d'écran depuis l'image décodée, marques d'écrêtage |
 | `niveaux.c` | niveaux de pyramide, marques et histogramme |
-| `copie.c` | tons d'une copie enregistrée, en 16 bits |
+| `copie.c` | tons d'une copie enregistrée, en 16 ou 8 bits |
 | `rti.c` | éclairage d'un RTI, réductions des coefficients |
 | `filtres.c` | couleurs décorrélées, contraste local, quantification et différence des codes flottants |
 
@@ -239,13 +242,30 @@ Formats : PTM (LRGB, RGB, compressé JPEG), HSH (`.rti`, `.hsh`, 1, 4 ou 9 terme
 
 ## Enregistrer une copie
 
-Copie TIFF (deflate, prédicteur) du côté actif : même profondeur (16 bits si les tons sont recalculés), mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Nom proposé : `<nom>_copie.tif`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près.
+Copie du côté actif : mêmes canaux, profil ICC et résolution repris, pixels debout (orientation 1), première page seulement. Le format suit l'extension (`formats_copie.du_nom`) ; celui de l'original est proposé s'il peut porter l'image, sinon TIFF (deflate, prédicteur). Nom proposé : `<nom>_copie.<ext>`, numéroté s'il est pris ; aucun nom existant n'est accepté, à la casse près. Le dernier format choisi n'est pas retenu.
 
 - Rotation et retournement : pixels de l'original, réarrangés.
-- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste), et écrits en 16 bits même depuis un fichier de 8 bits : dans un canal sombre, un pas de code Adobe RGB 8 bits vaut jusqu'à 13 niveaux d'écran. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition. Profil à tables ou illisible : tons non proposés.
+- Tons (non cochés d'avance) : recalculés depuis les valeurs du fichier, dans son profil, dans l'ordre de l'écran (négatif, gris, exposition, contraste), et écrits en 16 bits (8 en WebP et JPEG, arrondis une seule fois par le noyau) même depuis un fichier de 8 bits : dans un canal sombre, un pas de code Adobe RGB 8 bits vaut jusqu'à 13 niveaux d'écran. Sur un écran sRGB, la copie s'écarte de l'affichage d'au plus 2 niveaux sur 255 (mesuré : 1). Exceptions : couleurs hors gamut sRGB ; valeurs qui dépassent le maximum du fichier après exposition. Profil à tables ou illisible : tons non proposés.
 - Métadonnées reprises : EXIF et GPS, XMP, IPTC, date, auteur, droits, description, appareil, logiciel, champs de Windows. Non reprises : note du fabricant, interopérabilité, dimensions EXIF, vignettes, ressources Photoshop hors IPTC, balises GeoTIFF, GDAL et privées, descriptions de tifffile, ImageJ ou OME, autres pages, commentaire JPEG, XMP étendu.
 - HEIF : EXIF et XMP repris ; un profil décrit en nclx est écrit en ICC.
 - Pas de copie : NEF, canaux supplémentaires autres qu'un alpha.
+
+### Autres formats que le TIFF
+
+| Format | Écrivain | Profil | EXIF, XMP | IPTC | Résolution | Refusé |
+|---|---|---|---|---|---|---|
+| PNG | imagecodecs, morceaux ajoutés | iCCP | eXIf, iTXt | perdu | pHYs, EXIF | alpha associé, côté de plus de 1 000 000 |
+| JPEG XL | libjxl | flux (perdu si son espace n'est pas celui de l'image) | boîtes Exif, xml | perdu | EXIF | |
+| JPEG 2000 | imagecodecs, boîtes récrites | colr | boîtes uuid | boîte uuid | res, EXIF | |
+| WebP | imagecodecs, conteneur récrit | ICCP | EXIF, XMP | perdu | EXIF | gris, alpha associé, côté de plus de 16383 |
+| JPEG | imagecodecs, segments ajoutés | APP2, en plusieurs segments | APP1, perdu au-delà de 64 Ko | APP13 | JFIF, EXIF | alpha, côté de plus de 65500 |
+
+- Refusés partout sauf en TIFF : valeurs propres au fichier (flottants, signés, 32 bits), TIFF dont le blanc vaut 0 (sauf tons recalculés), image hors mémoire dont le cadre ne tient pas.
+- L'image est écrite d'un bloc, en mémoire ; la place est demandée avant de lire (`formats_copie.exiger`). Les encodeurs PNG, JPEG 2000, WebP et JPEG ne s'interrompent pas : l'annulation prend effet après eux, et aucun fichier ne reste.
+- Relecture par le décodeur de Dépoli : forme, profondeur, orientation, alpha, profil, et les valeurs (sauf JPEG). Recopie JPEG : octets comparés, décodage et orientation relus.
+- Les métadonnées qu'un format peut perdre sont lues hors du fil de l'interface (`enregistrement.Metadonnees`) ; « Enregistrer la copie » attend.
+- JPEG vers JPEG sans rognage ni tons (`conteneurs.jpeg_tourne`) : les octets de l'original, où seule l'orientation change (EXIF, XMP principal ; la miniature si elle avait la même). Le XMP étendu n'est pas touché : le principal en porte le condensat. Sans balise, le répertoire principal de l'EXIF est recopié en fin de bloc avec elle ; aucune autre position ne change. L'index d'un MPO suit.
+- JPEG 2000 à profil ICC : à la lecture, la boîte du profil est neutralisée avant le décodage, sinon le décodeur convertit les valeurs vers sRGB.
 
 Le fichier s'écrit sous un nom provisoire (`.<nom>.depoli-xxxxxxxx.partiel`), est relu, puis reçoit son nom sans rien remplacer. Seul un arrêt brutal peut en laisser un.
 

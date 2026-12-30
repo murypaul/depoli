@@ -1,7 +1,7 @@
-"""Enregistrer une copie : un nouveau fichier.
+"""Enregistrer une copie : un nouveau fichier, au format que dit son extension.
 
-Fichier provisoire créé en exclusivité dans le dossier d'arrivée, relu, puis mis en place sans jamais
-écraser. Aucun chemin existant n'est ouvert en écriture.
+Le TIFF s'écrit ici, les autres formats dans formats_copie.py. Fichier provisoire créé en exclusivité dans le
+dossier d'arrivée, relu, puis mis en place sans jamais écraser. Aucun chemin existant n'est ouvert en écriture.
 
 Seul autre écrivain de fichiers d'images : acceleration.py, qui écrit de la même façon un fichier neuf, et
 remplacement.py, seul à remplacer un fichier de l'opérateur."""
@@ -24,7 +24,8 @@ import numpy as np
 import tifffile
 
 from depoli import cadre as cadres
-from depoli import couleur, noyau, rendu, systeme, textes
+from depoli import couleur, formats_copie, noyau, rendu, systeme, textes
+from depoli.conteneurs import Echec
 from depoli.lecture import balises, memoire, segments, zones
 from depoli.lecture.dossier import INFO
 from depoli.lecture.erreurs import Annule, Illisible, verifier
@@ -33,12 +34,7 @@ from depoli.orientation import DROIT, couchee, orienter, poser
 BANDE = 1 << 20          # octets visés par bande du fichier écrit
 NIVEAU = 6               # deflate
 TUILE = 512              # côté des tuiles d'une copie à ouverture rapide
-SUFFIXES = ('.tif', '.tiff')
 PROVISOIRE = '.{}.depoli-{}.partiel'
-
-
-class Echec(Exception):
-    """Cause courte, affichable."""
 
 
 def empeche(image):
@@ -77,8 +73,8 @@ def existe(chemin):
         return False
 
 
-def proposer(source, modele=None):
-    """`<nom>_copie.tif` à côté de l'original, numéroté si ce nom est pris ; modele : autre gabarit que
+def proposer(source, modele=None, ext='.tif'):
+    """`<nom>_copie.<ext>` à côté de l'original, numéroté si ce nom est pris ; modele : autre gabarit que
     NOM_COPIE."""
     dossier, fichier = os.path.split(os.path.abspath(source))
     if fichier.lower() == INFO:    # Relight : la copie va à côté du dossier, pas parmi ses plans
@@ -90,15 +86,17 @@ def proposer(source, modele=None):
         pris = set(map(_plat, os.listdir(dossier)))    # listé une fois : un dossier du NAS peut être long
     except OSError:
         pris = set()
-    candidat, n = radical + '.tif', 1
+    candidat, n = radical + ext, 1
     while _plat(candidat) in pris:
         n += 1
-        candidat = f'{radical}_{n}.tif'
+        candidat = f'{radical}_{n}{ext}'
     return os.path.join(dossier, candidat)
 
 
-def en_tiff(chemin):
-    return chemin if chemin.lower().endswith(SUFFIXES) else chemin + '.tif'
+def nommer(chemin, cle):
+    """Chemin tapé et son format : celui de son extension, sinon l'extension du format `cle` est ajoutée."""
+    tape = formats_copie.du_nom(chemin)
+    return (chemin, tape) if tape else (chemin + formats_copie.EXTENSIONS[cle][0], cle)
 
 
 def cause(e):
@@ -154,12 +152,12 @@ def _inverses(courbes):
     return np.array([np.interp(racines, np.maximum.accumulate(c(x)), x) for c in courbes])
 
 
-def tonalite(image, reglages, inverse=False, assoc=False):
+def tonalite(image, reglages, inverse=False, assoc=False, huit=False):
     """Fonction qui recalcule une bande (h, w, c) : négatif, gris, exposition, contraste, comme à l'écran.
 
     Rend des codes de 16 bits : dans un canal sombre, un pas de code Adobe RGB 8 bits vaut jusqu'à 13 niveaux d'écran.
     Espace du profil du fichier ; contraste sur les codes sRGB. inverse : codes à lire à l'envers (le blanc
-    vaut 0), la sortie est alors à l'endroit.
+    vaut 0), la sortie est alors à l'endroit. huit : codes de 8 bits, arrondis une seule fois.
     """
     codes = np.linspace(0, 1, 1 << image.bits_tableau)
     if inverse:
@@ -174,27 +172,42 @@ def tonalite(image, reglages, inverse=False, assoc=False):
     retour = np.linalg.inv(vers)
     gain = 2.0 ** reglages.exposition
     # un fil par appel : les bandes sont déjà calculées en parallèle
+    if huit:
+        return lambda bande: noyau.copier(bande, assoc, il, lum, gain, k, vers, retour, ol, fils=1, maxi=255)
     return lambda bande: noyau.copier(bande, assoc, il, lum, gain, k, vers, retour, ol, fils=1)
 
 
 def profondeur(image, tons):
-    """Bits par canal de la copie ; tons : recalculés ou non (voir tonalite)."""
+    """Bits par canal d'une copie TIFF ; tons : recalculés ou non (voir tonalite)."""
     return 16 if tons else image.bits_tableau
 
 
-def format_ecrit(image, tons):
-    """Profondeur de la copie, en toutes lettres."""
-    if image.origine:    # les valeurs du fichier, telles quelles
-        return textes.COPIE_FORMAT_DE.format(image.origine.profondeur)
-    return textes.COPIE_FORMAT.format(profondeur(image, tons))
+def _resolution(image, source, pose):
+    """(x, y, unité TIFF) à écrire, ou None : valeurs d'origine si le fichier les a dans ses balises, sinon celle
+    lue."""
+    transpose = not pose[0]
+    bruts = [source.principal.get(b) for b in (282, 283)]
+    if all(e and e[0] == 5 and e[1] == 1 for e in bruts):
+        fractions = [struct.unpack('<II', e[2]) for e in bruts]
+        if couchee(image.orientation) != transpose:    # JPEG et PNG compris
+            fractions.reverse()
+        return (*fractions, source.nombre(296, 2))
+    if image.resolution:
+        x, y = image.resolution[::-1] if transpose else image.resolution
+        return x, y, 2
+    return None
+
+
+def _canaux_entiers(image, source):
+    if image.format == 'TIFF' and source.nombre(277, 1) != image.valeurs.shape[2]:
+        raise Echec(textes.CANAUX)
 
 
 def _champs(image, source, pose, reglages, rogne=False):
     """Ce que la page TIFF reçoit, hors pixels."""
     canaux = image.valeurs.shape[2]
     tiff = image.format == 'TIFF'
-    if tiff and source.nombre(277, 1) != canaux:
-        raise Echec(textes.CANAUX)
+    _canaux_entiers(image, source)
     inverse = tiff and source.nombre(262) == 0    # MINISWHITE
     alpha = []
     if canaux in (2, 4):
@@ -205,19 +218,11 @@ def _champs(image, source, pose, reglages, rogne=False):
     if alpha:
         champs['extrasamples'] = alpha
 
-    # résolution : valeurs d'origine si le fichier les a dans ses balises, sinon celle lue
-    transpose = not pose[0]
-    bruts = [source.principal.get(b) for b in (282, 283)]
-    if all(e and e[0] == 5 and e[1] == 1 for e in bruts):
-        fractions = [struct.unpack('<II', e[2]) for e in bruts]
-        if couchee(image.orientation) != transpose:    # JPEG et PNG compris
-            fractions.reverse()
-        champs['resolution'] = tuple(fractions)
-        champs['resolutionunit'] = source.nombre(296, 2)
-    elif image.resolution:
-        champs['resolution'] = image.resolution[::-1] if transpose else image.resolution
-        champs['resolutionunit'] = 2
-
+    lue = _resolution(image, source, pose)
+    if lue:
+        x, y, unite = lue
+        champs['resolution'] = x, y
+        champs['resolutionunit'] = unite
     extratags = [(274, 3, 1, 1, True)]
     for balise, (genre, nombre, valeur) in sorted(source.reprises(rogne).items()):
         if genre == 2:
@@ -600,12 +605,13 @@ def _placer(provisoire, destination):
 
 
 def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapide=False, avancer=None,
-                cadre=None):
-    """Écrit la copie TIFF de `image` sous `destination`, qui ne doit pas exister.
+                cadre=None, qualite=formats_copie.QUALITE):
+    """Écrit la copie de `image` sous `destination`, qui ne doit pas exister ; son extension dit le format.
 
     pose : rotation et retournement à reporter ; reglages : tons à recalculer, ou None.
     rapide : TIFF en tuiles avec pyramide, écrit morceau par morceau ; avancer(part faite) le suit.
     cadre : partie gardée, (x, y, largeur, hauteur) en pixels de l'image avant la pose (voir cadre.py), ou None.
+    qualite : d'un JPEG à compresser.
     Lève Echec (cause à afficher) ou Annule ; dans les deux cas, aucun fichier ne reste.
     """
     destination = os.path.abspath(destination)
@@ -613,12 +619,17 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
     if not (rapide and avancer):    # la copie ordinaire ne dit pas d'avancement
         avancer = lambda part: None  # noqa: E731
     try:
+        cle = formats_copie.du_nom(destination)
+        if cle is None:
+            raise Echec(textes.EXTENSION)
         if empeche(image):
             raise Echec(empeche(image))
         if reglages is not None and reglages == rendu.NEUTRE:
             reglages = None
         if reglages is not None and not tons_possibles(image):
             raise Echec(textes.TONS_CONVERTIS if image.origine else textes.TONS_IMPOSSIBLES)
+        if rapide and cle != 'tif':
+            raise Echec(textes.RAPIDE_TIFF)
         if rapide and not rapide_possible(image):
             raise Echec(textes.RAPIDE_ORIGINE)
         _intact(image)
@@ -631,46 +642,35 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
             cadre = cadres.Cadre(*map(int, cadre))
             if not cadres.valable(cadre, image.largeur, image.hauteur):
                 raise Echec(textes.ROGNAGE_HORS)
-        if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
-            image = image.figer()
-        try:
-            source = balises.Balises() if calculee else balises.lire(image.chemin)
-        except balises.Illisibles:
-            raise Echec(textes.METADONNEES) from None
-        # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
-        icc = source.icc or image.profil.octets or None
-        if image.origine:    # les valeurs du fichier, pas la copie étalée ; son profil, tel quel
-            icc = source.icc or image.origine.icc
-            image = replace(image, valeurs=image.origine.valeurs, origine=None)
-        champs, inverse = _champs(image, source, pose, reglages, cadre is not None)
-        transformer = None
-        if reglages is not None:
-            assoc = champs.get('extrasamples') == [1]
-            transformer = tonalite(image, reglages, inverse, assoc)
-        dossier, nom = os.path.split(destination)
-        if rapide:
-            forme, dtype, blocs = _morceaux(image, pose, cadre, annule)
+        refus = formats_copie.empeche(cle, image, pose, cadre, reglages is not None)
+        if refus:
+            raise Echec(refus)
+        if formats_copie.sans_recompression(cle, image, cadre, reglages is not None):
+            ecrire, relire = _recopie(image, pose, annule)
         else:
-            a = poser(_pixels(image, cadre, annule), pose)
-            dtype = a.dtype
-        dtype = dtype if transformer is None else np.dtype(np.uint16)
-        if rapide:
-            _verifier_place(dossier, forme, dtype)
+            if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
+                image = image.figer()
+            try:
+                source = balises.Balises() if calculee else balises.lire(image.chemin)
+            except balises.Illisibles:
+                raise Echec(textes.METADONNEES) from None
+            # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
+            icc = source.icc or image.profil.octets or None
+            if cle == 'tif':
+                ecrire, relire = _tiff(image, source, icc, os.path.dirname(destination), pose, reglages, annule,
+                                       rapide, avancer, cadre)
+            else:
+                ecrire, relire = _autre(cle, image, source, icc, pose, reglages, annule, cadre, qualite)
         _intact(image)    # métadonnées et pixels viennent du même fichier
 
+        dossier, nom = os.path.split(destination)
         chemin = os.path.join(dossier, PROVISOIRE.format(os.path.splitext(nom)[0][:60], secrets.token_hex(4)))
         with open(chemin, 'x+b') as f:    # création exclusive
             provisoire = chemin
-            if rapide:
-                with tempfile.TemporaryFile(dir=dossier) as reserve:
-                    formes, sommes = _ecrire_tuiles(f, reserve, image, (forme, dtype, blocs), transformer, champs,
-                                                    inverse, icc, annule, avancer)
-            else:
-                formes, sommes = [a.shape], [_ecrire(f, a, dtype, transformer, champs, icc, annule)]
-            _sous_repertoires(f, source, cadre is not None)
+            ecrire(f)
             f.flush()
             os.fsync(f.fileno())
-        _verifier_copie(provisoire, formes, dtype, icc, sommes, annule, avancer)
+        relire(provisoire)
         _intact(image)
         verifier(annule)
         _placer(provisoire, destination)
@@ -691,3 +691,75 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
                 os.unlink(provisoire)
             except OSError:
                 pass
+
+
+# Trois écritures, une seule mécanique : chacune rend (écrire dans le fichier ouvert, relire le fichier écrit).
+def _tiff(image, source, icc, dossier, pose, reglages, annule, rapide, avancer, cadre):
+    if image.origine:    # les valeurs du fichier, pas la copie étalée ; son profil, tel quel
+        icc = source.icc or image.origine.icc
+        image = replace(image, valeurs=image.origine.valeurs, origine=None)
+    champs, inverse = _champs(image, source, pose, reglages, cadre is not None)
+    transformer = None
+    if reglages is not None:
+        assoc = champs.get('extrasamples') == [1]
+        transformer = tonalite(image, reglages, inverse, assoc)
+    if rapide:
+        forme, dtype, blocs = _morceaux(image, pose, cadre, annule)
+    else:
+        a = poser(_pixels(image, cadre, annule), pose)
+        dtype = a.dtype
+    dtype = dtype if transformer is None else np.dtype(np.uint16)
+    if rapide:
+        _verifier_place(dossier, forme, dtype)
+    ecrit = []
+
+    def ecrire(f):
+        if rapide:
+            with tempfile.TemporaryFile(dir=dossier) as reserve:
+                formes, sommes = _ecrire_tuiles(f, reserve, image, (forme, dtype, blocs), transformer, champs,
+                                                inverse, icc, annule, avancer)
+        else:
+            formes, sommes = [a.shape], [_ecrire(f, a, dtype, transformer, champs, icc, annule)]
+        _sous_repertoires(f, source, cadre is not None)
+        ecrit.extend((formes, sommes))
+
+    def relire(chemin):
+        formes, sommes = ecrit
+        _verifier_copie(chemin, formes, dtype, icc, sommes, annule, avancer)
+
+    return ecrire, relire
+
+
+def _autre(cle, image, source, icc, pose, reglages, annule, cadre, qualite):
+    """PNG, JPEG XL, JPEG 2000, WebP et JPEG : l'image est écrite d'un bloc, en mémoire."""
+    _canaux_entiers(image, source)
+    garde = cadre or cadres.Cadre(0, 0, image.largeur, image.hauteur)
+    formats_copie.exiger(cle, image, garde, reglages is not None, annule)
+    canaux = image.valeurs.shape[2]
+    premul = canaux in (2, 4) and image.premul
+    transformer = None
+    if reglages is not None:
+        inverse = image.format == 'TIFF' and source.nombre(262) == 0
+        transformer = tonalite(image, reglages, inverse, premul, cle in formats_copie.SUR_8_BITS)
+    a = formats_copie.pixels(cle, poser(_pixels(image, cadre, annule), pose), transformer, annule)
+    resolution = _resolution(image, source, pose)
+    porte = []
+
+    def ecrire(f):
+        porte.append(formats_copie.ecrire(cle, f, a, source, icc, resolution, cadre is not None, premul, qualite,
+                                          annule))
+
+    def relire(chemin):
+        formats_copie.verifier_fichier(cle, chemin, a, porte[0], premul, annule)
+
+    return ecrire, relire
+
+
+def _recopie(image, pose, annule):
+    """JPEG vers JPEG, sans recompression."""
+    octets, orientation = formats_copie.recopie(image, pose, annule)
+
+    def relire(chemin):
+        formats_copie.verifier_recopie(chemin, octets, orientation, annule)
+
+    return (lambda f: f.write(octets)), relire

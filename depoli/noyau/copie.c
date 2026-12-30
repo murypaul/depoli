@@ -27,10 +27,11 @@ INLINE void produit(const double *m, double *v)
 
 /* il : 3 x ni, code du fichier -> lumière linéaire (négatif compris). ol : 3 x no, racine de la lumière -> code 0..1.
    lum : NULL, ou poids du gris. k : facteur de contraste sur les codes sRGB (1 : aucun). vers, retour : RVB linéaire
-   du fichier vers sRGB linéaire et retour. assoc : couleur multipliée par l'alpha dans les codes du fichier. */
+   du fichier vers sRGB linéaire et retour. assoc : couleur multipliée par l'alpha dans les codes du fichier.
+   sortie_maxi : 65535, ou 255 pour des codes de 8 bits (sans assoc). */
 void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const double *il, long ni,
                    const double *lum, double gain, double k, const double *vers, const double *retour,
-                   const double *ol, long no, uint16_t *dst, int fils)
+                   const double *ol, long no, long sortie_maxi, uint16_t *dst, int fils)
 {
     const int couleurs = nc <= 2 ? 1 : 3, alpha = nc == 2 || nc == 4;
     const long maxi = t16 ? 65535 : 255, large = 65535 / maxi;    /* large : du code lu au code de 16 bits */
@@ -40,7 +41,7 @@ void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const do
         const long p = i * nc;
         const long a = alpha ? LU(p + nc - 1) : maxi;
         double v[3] = {0, 0, 0};
-        if (alpha) dst[p + nc - 1] = (uint16_t)(a * large);
+        if (alpha) dst[p + nc - 1] = (uint16_t)(((int64_t)a * large * sortie_maxi + 32767) / 65535);
         if (assoc && !a) {    /* rien par quoi diviser : le pixel reste tel quel */
             for (int c = 0; c < couleurs; c++) dst[p + c] = (uint16_t)(LU(p + c) * large);
             continue;
@@ -70,7 +71,7 @@ void depoli_copier(const void *src, int t16, int nc, int assoc, long n, const do
             double r = sqrt(borne(v[c])) * (no - 1);
             long j = (long)r;
             if (j > no - 2) j = no - 2;
-            double code = (table[j] + (r - j) * (table[j + 1] - table[j])) * 65535;
+            double code = (table[j] + (r - j) * (table[j + 1] - table[j])) * sortie_maxi;
             long sortie_ = (long)(code + .5);
             if (assoc) sortie_ = (sortie_ * a + maxi / 2) / maxi;
             dst[p + c] = (uint16_t)sortie_;

@@ -4,6 +4,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Ajouté
+
+- « Enregistrer une copie » : PNG, JPEG XL, JPEG 2000, WebP et JPEG en plus du TIFF. Le format de l'original est proposé quand il peut porter l'image ; l'extension tapée choisit le format.
+- JPEG vers JPEG sans rognage ni tons : sans recompression, seule l'orientation change.
+- Copie JPEG avec perte : qualité réglable.
+- Ce qu'un format ne peut pas porter est grisé avec sa cause ; les métadonnées qu'il ne reprend pas sont nommées avant l'écriture.
+
+### Modifié
+
+- Dialogue « Enregistrer une copie » : format, qualité, modifications à écrire, ouverture rapide (TIFF).
+
+### Corrigé
+
+- JPEG 2000 avec profil ICC : les valeurs étaient converties vers sRGB à la lecture, puis montrées et copiées avec le profil d'origine.
+- JPEG 2000 : EXIF, XMP et IPTC lus dans les boîtes « uuid » et repris dans la copie.
+
 ## [1.3.0] - 2026-12-29
 
 ### Ajouté
