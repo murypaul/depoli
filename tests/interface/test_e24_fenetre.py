@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from depoli import acceleration, cadre, formats_copie, inventaire, original, remplacement, rendu, textes
 from depoli.interface import menus
+from depoli.interface.acceleration import Choix
 from depoli.interface.vue import Vue
 from depoli.orientation import DROIT, DROITE, GAUCHE, MIROIR_H, MIROIR_V, composer, poser
 
@@ -50,13 +51,15 @@ def ouvrir(w):
 
 
 def pret(qtbot, d):
-    qtbot.waitUntil(lambda: not d.attente.isVisible(), timeout=5000)
+    """Attend les métadonnées, et l'examen de l'original, que la copie n'attend pas."""
+    qtbot.waitUntil(lambda: not d.attente.isVisible() and not d._refus_original()[1], timeout=5000)
 
 
 def sur_original(qtbot, w):
     d = ouvrir(w)
     pret(qtbot, d)
     d.ou.boutons['original'].click()
+    assert d.sur == 'original'
     pret(qtbot, d)
     return d
 
@@ -85,6 +88,7 @@ def test_e24_01_une_copie_par_defaut_puis_l_original(fenetre, qtbot, tmp_path):
     assert d.windowTitle() == textes.ENREGISTRER and d.ou.boutons['copie'].isChecked()
     assert d.valider.text() == textes.COPIE_VALIDER and not d.rangee_garde.isVisible()
     d.formats.boutons['png'].click()
+    pret(qtbot, d)
     d.ou.boutons['original'].click()
     pret(qtbot, d)
     assert d.valider.text() == textes.ORIGINAL_VALIDER and d.cle == 'tif' and d.destination == str(source)
@@ -167,11 +171,50 @@ def test_e24_03_entree_n_ecrit_pas(fenetre, qtbot, tmp_path):
     for cible in (lambda d: d.c_garder, lambda d: d.c_rotation, lambda d: d.ou.boutons['original'],
                   lambda d: d.formats.boutons['tif'], lambda d: d.annuler):
         d = sur_original(qtbot, w)
+        d.activateWindow()
+        qtbot.waitUntil(d.isActiveWindow)    # Qt choisit alors un bouton par défaut
         cible(d).setFocus()
         QTest.keyClick(cible(d), Qt.Key_Return)    # depuis une case : le bouton par défaut est « Annuler »
         assert not w.copies.ecriture.occupe() and d.result() == 0
         d.reject()
     assert noms(tmp_path) == ['a.tif']
+
+
+def test_entree_n_ecrit_pas_une_copie(fenetre, qtbot, tmp_path):
+    w = fenetre(fabriquer(tmp_path))
+    w.vue.tourner(DROITE)
+    d = ouvrir(w)
+    pret(qtbot, d)
+    d.activateWindow()
+    qtbot.waitUntil(d.isActiveWindow)
+    d.c_rotation.setFocus()
+    QTest.keyClick(d.c_rotation, Qt.Key_Return)
+    assert not w.copies.ecriture.occupe() and d.result() == 0 and noms(tmp_path) == ['a.tif']
+    d = ouvrir(w)
+    pret(qtbot, d)
+    d.activateWindow()
+    qtbot.waitUntil(d.isActiveWindow)
+    d.valider.setFocus()    # choisi au clavier : Entrée écrit
+    QTest.keyClick(d.valider, Qt.Key_Return)
+    finir(qtbot, w)
+    assert noms(tmp_path) == ['a.tif', 'a_copie.tif']
+
+
+def test_entree_ne_lance_pas_l_acceleration_d_un_dossier(fenetre, qtbot, tmp_path):
+    w = fenetre(fabriquer(tmp_path))
+    d = Choix(w)
+    qtbot.addWidget(d)
+    d.ajouter(str(tmp_path / 'a.tif'), 1000, 100, '', [])
+    d.finir()
+    d.show()
+    d.activateWindow()
+    qtbot.waitUntil(d.isActiveWindow)
+    case = d.cases[0][0]
+    case.setChecked(True)
+    assert d.valider.isEnabled()
+    case.setFocus()
+    QTest.keyClick(case, Qt.Key_Return)
+    assert d.result() == 0 and not d.isVisible()
 
 
 @pytest.mark.parametrize('cas', ['bmp', 'palette', 'lien', 'extension'])

@@ -47,7 +47,8 @@ class _Base(QDialog):
         actions.addWidget(self.valider)
         self.boite.addSpacing(6)
         self.boite.addLayout(actions)
-        self.annuler.setFocus()    # Entrée n'écrit pas sans un choix
+        self.annuler.setDefault(True)    # Entrée n'écrit pas sans un choix, depuis une case non plus
+        self.annuler.setFocus()
         return actions
 
 

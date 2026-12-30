@@ -318,7 +318,8 @@ class Dialogue(QDialog):
         dehors.addWidget(fond)
         self._lire_fichier()
         self._dire()
-        self.annuler.setFocus()    # Entrée n'écrit pas sans un choix
+        self.annuler.setDefault(True)    # Entrée n'écrit pas sans un choix, depuis une case non plus
+        self.annuler.setFocus()
 
     def _dire_cadre(self):
         """Libellé de la case, résumé et copie par morceaux suivent le cadre."""

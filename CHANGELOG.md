@@ -21,6 +21,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ### Corrigé
 
+- Entrée depuis une case à cocher lançait l'écriture (copie, « Accélérer » sur un dossier) : elle annule.
 - JPEG 2000 avec profil ICC : les valeurs étaient converties vers sRGB à la lecture, puis montrées et copiées avec le profil d'origine.
 - JPEG 2000 : EXIF, XMP et IPTC lus dans les boîtes « uuid » et repris dans la copie.
 
