@@ -17,6 +17,8 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `pipette.py` | mesure d'une zone : moyenne, écart type, L*a*b* |
 | `applications.py` | applications qui ouvrent un type de fichier (`.desktop`, `mimeapps.list`), ligne de commande |
 | `copie.py` | copie : un nouveau fichier, relu puis mis en place sans écrasement ; TIFF (bandes, ou tuiles et pyramide) |
+| `original.py` | enregistrer sur l'original : refus, écriture à côté, preuve, échange demandé à `remplacement.py` |
+| `inventaire.py` | ce qu'un fichier porte et qu'un fichier neuf n'aura pas (lecture seule) |
 | `formats_copie.py` | PNG, JPEG XL, JPEG 2000, WebP, JPEG : ce que chacun porte, écriture, relecture |
 | `conteneurs.py` | octets : bloc EXIF, segments JPEG, morceaux PNG, boîtes JP2 |
 | `jxl_ecriture.py` | JPEG XL par libjxl (ctypes) |
@@ -70,7 +72,7 @@ Les dépendances vont dans un seul sens : `interface` utilise le reste, `lecture
 | `clavier.py`, `menus.py` | raccourcis, menus |
 | `comparaison.py`, `lumiere.py`, `analyse.py`, `infos.py`, `aide.py`, `accueil.py` | étiquettes et rideau, lumière d'un RTI, panneau Analyse, panneau Infos, raccourcis et « À propos », écran vide et zones de dépôt |
 | `miseajour.py` | fenêtre « Mise à jour » |
-| `enregistrement.py` | dialogue « Enregistrer une copie », fil d'écriture, avis |
+| `enregistrement.py` | dialogue « Enregistrer » (copie ou original), confirmation, fil d'écriture, avis |
 | `rognage.py` | outil « Rogner » : cadres par image, souris, tracé, panneau |
 | `acceleration.py` | confirmation, choix dans le dossier (examen dans un fil à part), file en mémoire, fil et avis d'« Accélérer l'ouverture », reprise à l'ouverture d'un dossier |
 | `widgets.py`, `style.py`, `pictogrammes.py`, `bureau.py` | briques communes ; profil d'écran, dossier, navigateur, codes des touches, lancement d'une application |
@@ -202,7 +204,7 @@ Les fils de fond ne touchent jamais un widget : ils émettent des signaux, reçu
 
 ## Règles à ne pas casser
 
-- Les fichiers ouverts ne sont jamais modifiés, sauf par « Accélérer l'ouverture », demandé et confirmé. `copie.py` et `acceleration.py` n'écrivent que des fichiers neufs ; seul `remplacement.py` renomme ou supprime un fichier de l'opérateur, et rien n'est jamais écrasé. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`). Hors de lui, seul « Ouvrir avec… » lance un programme (`bureau.lancer`).
+- Les fichiers ouverts ne sont jamais modifiés, sauf par « Accélérer l'ouverture » ou « Enregistrer » sur l'original, demandés par l'opérateur. `copie.py`, `acceleration.py` et `original.py` n'écrivent que des fichiers neufs ; seul `remplacement.py` renomme ou supprime un fichier de l'opérateur, et rien n'est jamais écrasé. Seule autre écriture : `miseajour.py` (téléchargement dans un dossier privé, journal, lancement de `installer.sh`). Hors de lui, seul « Ouvrir avec… » lance un programme (`bureau.lancer`).
 - Aucun accès au réseau, sauf la mise à jour demandée : seul `miseajour.py` l'importe, seule sa fenêtre importe `miseajour.py`, seul le menu « ? » ouvre cette fenêtre. Ni minuteur, ni vérification au démarrage. `tests/test_garanties.py` l'établit.
 - Le fil de l'interface ne lit jamais un segment.
 - L'origine de l'image tombe sur un pixel physique entier (`Vue.origine`) : le 1:1 est exact à toute échelle.
@@ -263,7 +265,7 @@ Copie du côté actif : mêmes canaux, profil ICC et résolution repris, pixels 
 - Refusés partout sauf en TIFF : valeurs propres au fichier (flottants, signés, 32 bits), TIFF dont le blanc vaut 0 (sauf tons recalculés), image hors mémoire dont le cadre ne tient pas.
 - L'image est écrite d'un bloc, en mémoire ; la place est demandée avant de lire (`formats_copie.exiger`). Les encodeurs PNG, JPEG 2000, WebP et JPEG ne s'interrompent pas : l'annulation prend effet après eux, et aucun fichier ne reste.
 - Relecture par le décodeur de Dépoli : forme, profondeur, orientation, alpha, profil, et les valeurs (sauf JPEG). Recopie JPEG : octets comparés, décodage et orientation relus.
-- Les métadonnées qu'un format peut perdre sont lues hors du fil de l'interface (`enregistrement.Metadonnees`) ; « Enregistrer la copie » attend.
+- Les métadonnées qu'un format peut perdre sont lues hors du fil de l'interface (`enregistrement.Metadonnees`) ; « Enregistrer la copie » attend (sauf en TIFF, où la liste arrive sans retenir le bouton).
 - JPEG vers JPEG sans rognage ni tons (`conteneurs.jpeg_tourne`) : les octets de l'original, où seule l'orientation change (EXIF, XMP principal ; la miniature si elle avait la même). Le XMP étendu n'est pas touché : le principal en porte le condensat. Sans balise, le répertoire principal de l'EXIF est recopié en fin de bloc avec elle ; aucune autre position ne change. L'index d'un MPO suit.
 - JPEG 2000 à profil ICC : à la lecture, la boîte du profil est neutralisée avant le décodage, sinon le décodeur convertit les valeurs vers sRGB.
 
@@ -289,6 +291,29 @@ Option de la copie : TIFF en tuiles de 512, deflate et prédicteur, réductions 
 - Chaque tuile de chaque niveau est relue.
 
 Lecture ailleurs (essayé) : darktable 5.6.2 lit un TIFF tuilé classique, pas un BigTIFF tuilé.
+
+## Enregistrer sur l'original
+
+`original.enregistrer` écrit l'image modifiée dans le format du fichier, sous le même nom. L'écriture est celle de la copie (`copie.verifier_demande`, `copie.preparer`) ; les contrôles de fichier sont ceux d'« Accélérer » (`acceleration.exiger_fichier`, attributs, partages SMB).
+
+Ordre des pas, et état du disque après un arrêt à ce pas (`a` : nom du fichier) :
+
+| Pas | `a` | `a.depoli-original` | `a_original` | À l'ouverture suivante |
+|---|---|---|---|---|
+| provisoire créé, écrit, attributs repris, relu et comparé | original | | | provisoire retiré après une heure |
+| témoin `.a.depoli-enregistrement` | original | | | témoin retiré après une heure |
+| original sous le nom de garde | absent | original | | original remis sous `a` |
+| fichier neuf sous `a`, relu en place | neuf | original | | « Terminer » : la garde devient `a_original` |
+| case « Garder » : garde renommée | neuf | | original | rien |
+| case décochée : garde supprimée | neuf | | | rien |
+
+Un échec à tout pas remet l'original sous son nom. Deux noms d'un même fichier ne sont tenus pour tels, et l'un retiré, qu'avec même numéro, même taille, même date et au moins deux liens (`remplacement.double_nom`) : des partages SMB rendent des numéros peu fiables. La preuve du lot « Accélérer » (le fichier neuf contient tous les octets de l'original) ne vaut pas ici : le témoin vide posé avant le premier renommage fait que « Terminer » nomme l'original au lieu de le supprimer, et `acceleration.terminer` refuse une garde marquée. Sans témoin, sa preuve échoue (octets et date différents) et les deux fichiers restent. Le provisoire a le nom de celui d'« Accélérer » : une seule des deux écritures à la fois sur un fichier, entre deux fenêtres aussi.
+
+- Date de modification : celle de l'écriture, et non celle de l'original comme pour « Accélérer » : les sauvegardes et synchronisations comparent taille et date. Droits, propriétaire, attributs étendus et ACL sont repris ; `<nom>_original.<ext>` garde sa date.
+- Preuve : pixels relus du disque comparés à ceux attendus (JPEG recompressé : dimensions, canaux, profil, décodage), puis le fichier en place relu et comparé (SHA-256) au fichier prouvé.
+- Refus : voir `original.empeche` (d'après l'image : formats non réécrits, valeurs converties, plusieurs pages, profondeur non conservée, extension en désaccord ; image ou cadre qui ne se lit pas d'un bloc : pas d'écriture par morceaux ni d'ouverture rapide sur l'original) et `original.examiner` (d'après le fichier : pyramide ou image annexe, canal supplémentaire autre qu'un alpha, palette ou transparence par couleur d'un PNG, et les refus de fichier et de disque d'« Accélérer »).
+- Après l'écriture : cache du chemin oublié, image relue ; quand elle arrive (`Navigation.au_repos`, `Vue.au_repos`), la pose à l'écran devient la pose courante composée avec l'inverse de la pose écrite (ce qui a été tourné pendant l'écriture reste, une fois) et des tons écrits reviennent au neutre, même changés entre-temps ; cadre écrit effacé, cadre non écrit reporté sous la pose écrite.
+- Métadonnées perdues (`inventaire.py`, et `formats_copie.pertes` pour ce qui dépend du format) : nommées dans le dialogue, pour une copie aussi. Non détaillées : HEIF, AVIF, GIF, PSD, XCF et formats anciens.
 
 ## Accélérer l'ouverture d'un fichier
 

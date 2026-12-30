@@ -4,7 +4,7 @@ Visionneuse d'images pour Linux, conçue pour l'imagerie scientifique et les fic
 
 ![Deux monnaies comparées côte à côte](docs/captures/comparaison.png)
 
-Les fichiers ouverts ne sont pas modifiés, sauf à la demande pour « Accélérer l'ouverture de ce fichier ». Dépoli n'envoie aucune donnée et ne se connecte à GitHub que pour une recherche de mise à jour, à la demande.
+Les fichiers ouverts ne sont pas modifiés, sauf à la demande : « Enregistrer » sur l'original, ou « Accélérer l'ouverture de ce fichier ». Dépoli n'envoie aucune donnée et ne se connecte à GitHub que pour une recherche de mise à jour, à la demande.
 
 ## Formats
 
@@ -77,14 +77,20 @@ La lumière se place sur un disque, ou par son azimut et sa hauteur, au degré. 
 
 ![Reflets et relief du même RTI, séparés par le rideau](docs/captures/rideau.png)
 
-## Copies
+## Enregistrer
 
-- Enregistrer une copie : nouveau fichier TIFF, PNG, JPEG XL, JPEG 2000, WebP ou JPEG, avec ou sans les réglages d'affichage. Le format de l'original est proposé quand il peut porter l'image.
+« Enregistrer… » écrit une copie, ou remplace l'original.
+
+- Une copie (proposée d'abord) : nouveau fichier TIFF, PNG, JPEG XL, JPEG 2000, WebP ou JPEG, avec ou sans les réglages d'affichage. Le format de l'original est proposé quand il peut porter l'image.
   - PNG, JPEG XL, JPEG 2000 et WebP : sans perte. WebP : 8 bits, couleur seulement. JPEG : avec perte, qualité 95 au départ, sans alpha.
   - Tons recalculés : écrits en 16 bits, en 8 bits en WebP et JPEG.
   - JPEG vers JPEG sans rognage ni tons : sans recompression, seule l'orientation change.
   - Profil ICC, résolution, EXIF et XMP repris. IPTC : TIFF, JPEG 2000 et JPEG. Ce qui ne sera pas repris est dit avant l'écriture.
 - Rogner (X) : un cadre tracé sur l'image, réglable à la souris, aux flèches ou en pixels. La copie ne garde que cette partie, sans changer les valeurs, avec le profil, la résolution et les métadonnées ; dimensions, repères et vignettes de l'image entière sont retirés. Espace + glisser déplace la vue. Non proposé en comparaison, ni pour un RTI, un brut ou un SVG.
+- L'original : même nom et même format, image modifiée. « Garder l'original à côté » est coché à chaque fois : l'original intact prend le nom `<nom>_original.<ext>`. Décoché, une confirmation nomme ce qui sera perdu.
+  - Le fichier neuf est écrit à côté, relu et comparé avant de prendre la place de l'original, par renommages. Après un arrêt, Dépoli remet l'original à son nom ou propose « Terminer », qui le nomme `_original` sans le supprimer.
+  - La date de modification est celle de l'écriture ; droits, attributs étendus et ACL sont repris.
+  - Non proposé pour un brut, un PSD, un XCF, un SVG, un RTI, une lame, un HEIC, un AVIF, plusieurs pages, une animation, une pyramide, une palette, des valeurs converties, une image plus grande que la mémoire, un lien, un fichier protégé, ni hors des disques admis pour « Accélérer ».
 - Copier la vue : partie visible dans le presse-papiers, en sRGB, avec grille, règle et outils d'analyse.
 - « Ouvrir avec… » : l'original est transmis à une autre application.
 

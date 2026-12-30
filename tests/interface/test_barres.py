@@ -127,7 +127,7 @@ def test_menu(fenetre, grande):
     m = menus.menu_image(w, QPoint(10, 10))
     assert [(a.text(), a.data()) for a in m.actions() if not a.isSeparator()] == [
         ('1:1', '1'), ('Image entière', 'Ctrl+0'), ('Comparer avec…', 'C'), ('Rogner', 'X'),
-        ('Copier la vue', 'Ctrl+C'), ('Enregistrer une copie…', ''), ('Ouvrir avec…', ''), ('Copier le chemin', ''),
+        ('Copier la vue', 'Ctrl+C'), ('Enregistrer…', ''), ('Ouvrir avec…', ''), ('Copier le chemin', ''),
         ('Ouvrir le dossier', '')]
     m.actions()[10].trigger()
     assert QApplication.clipboard().text() == str(grande)

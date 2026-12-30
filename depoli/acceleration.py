@@ -172,42 +172,68 @@ def _exiger_du_serveur(fd, chemin):
         raise Echec(textes.LIENS)
 
 
+def exiger_fichier(chemin, lire):
+    """Refus communs à tout remplacement (lots 17 et 24), sans rien écrire. lire(fd, os.lstat) : ce que l'appelant
+    contrôle du contenu. Rend (os.lstat, résultat de lire, attributs, drapeaux) ; lève Echec ou OSError."""
+    dossier = os.path.dirname(chemin)
+    etat = os.lstat(chemin)
+    if stat.S_ISLNK(etat.st_mode):
+        raise Echec(textes.LIEN)
+    if not stat.S_ISREG(etat.st_mode):
+        raise Echec(textes.FORMAT)
+    if etat.st_nlink > 1:
+        raise Echec(textes.LIENS)
+    _exiger_disque(chemin)
+    if os.path.lexists(remplacement.garde_de(chemin)):
+        raise Echec(textes.GARDE_PRESENTE.format(os.path.basename(remplacement.garde_de(chemin))))
+    if len(os.fsencode(os.path.basename(remplacement.partiel_de(chemin)) + '.essai')) > 255:
+        raise Echec(textes.NOM_TROP_LONG)
+    parent = os.stat(dossier)
+    colle = parent.st_mode & stat.S_ISVTX and os.geteuid() not in (0, etat.st_uid, parent.st_uid)
+    if colle or not etat.st_mode & 0o200 or not os.access(chemin, os.W_OK) \
+            or not os.access(dossier, os.W_OK | os.X_OK):
+        raise Echec(textes.PROTEGE)
+    fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        _exiger_du_serveur(fd, chemin)
+        lu = lire(fd, etat)
+        attributs, poses = _lire_attributs(fd), systeme.drapeaux(fd)
+    finally:
+        os.close(fd)
+    if systeme.ouvert_ici(etat):
+        raise Echec(textes.OUVERT_AILLEURS)
+    return etat, lu, attributs, poses
+
+
+def exiger_modifiable(attributs):
+    dos = _attribut(attributs, 3)
+    if dos and dos[0] & 1:    # lecture seule, au sens du partage
+        raise Echec(textes.PROTEGE)
+
+
+def mentions_de(chemin, etat, attributs):
+    """Ce qui ne sera pas repris d'un fichier remplacé."""
+    # la date de création d'un partage SMB se repose (sinon, refus avant la copie) ; les autres ne se reposent pas
+    mentions = [textes.CREATION] if _attribut(attributs, 2) is None and systeme.date_creation(chemin) else []
+    if os.geteuid() and (etat.st_uid != os.geteuid() or etat.st_gid not in (os.getegid(), *os.getgroups())):
+        mentions.append(textes.PROPRIETAIRE)
+    return mentions
+
+
 def examiner(chemin):
     """Refus (E17.5) et ce qui ne sera pas repris, sans rien écrire. Lève Echec."""
     if not sys.platform.startswith('linux'):
         raise Echec(textes.LINUX)
     chemin = os.path.abspath(chemin)
-    dossier, nom = os.path.split(chemin)
-    try:
-        etat = os.lstat(chemin)
-        if stat.S_ISLNK(etat.st_mode):
-            raise Echec(textes.LIEN)
-        if not stat.S_ISREG(etat.st_mode):
-            raise Echec(textes.FORMAT)
-        if etat.st_nlink > 1:
-            raise Echec(textes.LIENS)
-        _exiger_disque(chemin)
-        if os.path.lexists(remplacement.garde_de(chemin)):
-            raise Echec(textes.GARDE_PRESENTE.format(os.path.basename(remplacement.garde_de(chemin))))
-        if len(os.fsencode(os.path.basename(remplacement.partiel_de(chemin)) + '.essai')) > 255:
-            raise Echec(textes.NOM_TROP_LONG)
-        parent = os.stat(dossier)
-        colle = parent.st_mode & stat.S_ISVTX and os.geteuid() not in (0, etat.st_uid, parent.st_uid)
-        if colle or not etat.st_mode & 0o200 or not os.access(chemin, os.W_OK) \
-                or not os.access(dossier, os.W_OK | os.X_OK):
-            raise Echec(textes.PROTEGE)
-        fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
+
+    def structure_de(fd, etat):
         try:
-            _exiger_du_serveur(fd, chemin)
-            try:
-                structure = tiff_brut.lire(fd, etat.st_size)
-            except tiff_brut.Inattendue:
-                raise Echec(textes.STRUCTURE) from None
-            attributs, poses = _lire_attributs(fd), systeme.drapeaux(fd)
-        finally:
-            os.close(fd)
-        if systeme.ouvert_ici(etat):
-            raise Echec(textes.OUVERT_AILLEURS)
+            return tiff_brut.lire(fd, etat.st_size)
+        except tiff_brut.Inattendue:
+            raise Echec(textes.STRUCTURE) from None
+
+    try:
+        etat, structure, attributs, poses = exiger_fichier(chemin, structure_de)
         if any(structure.suite):
             raise Echec(textes.PLUSIEURS_PAGES)
         if tiff_brut.SUBIFD in structure.entrees:
@@ -216,20 +242,15 @@ def examiner(chemin):
         ajout = _borne(formes, canaux, octets)
         if not structure.gros and etat.st_size + ajout >= QUATRE_GIO:
             raise Echec(textes.QUATRE_GIO)
-        besoin, libre = etat.st_size + ajout + MARGE, shutil.disk_usage(dossier).free
+        besoin, libre = etat.st_size + ajout + MARGE, shutil.disk_usage(os.path.dirname(chemin)).free
         if besoin > libre:
             raise Echec(textes.PLACE.format(textes.decimal(besoin / 1e9), textes.decimal(libre / 1e9)))
     except FileNotFoundError as e:
         raise Echec(textes.INTROUVABLE) from e
     except OSError as e:
         raise Echec(copie.cause(e)) from e
-    dos = _attribut(attributs, 3)
-    if dos and dos[0] & 1:    # lecture seule, au sens du partage
-        raise Echec(textes.PROTEGE)
-    # la date de création d'un partage SMB se repose (sinon, refus avant la copie) ; les autres ne se reposent pas
-    mentions = [textes.CREATION] if _attribut(attributs, 2) is None and systeme.date_creation(chemin) else []
-    if os.geteuid() and (etat.st_uid != os.geteuid() or etat.st_gid not in (os.getegid(), *os.getgroups())):
-        mentions.append(textes.PROPRIETAIRE)
+    exiger_modifiable(attributs)
+    mentions = mentions_de(chemin, etat, attributs)
     return Examen(chemin, etat, structure, formes, canaux, ajout, attributs, poses, mentions)
 
 
@@ -384,13 +405,13 @@ def _ajouter(examen, fd, annule, ceder, avancer):
     return ajout, position, pleines, [niveaux.a_plat(niveaux.sommes, m) for m in range(len(repertoires))]
 
 
-def _du_disque(fd):
+def du_disque(fd):
     """Oublie les pages gardées en mémoire, pour que la lecture suivante vienne du disque."""
     if hasattr(os, 'posix_fadvise'):
         os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
 
 
-def _somme(fd, debut, fin, annule, ceder, remplace=b''):
+def somme_de(fd, debut, fin, annule, ceder, remplace=b''):
     """SHA-256 des octets [debut, fin[ ; `remplace` tient lieu des premiers."""
     somme, position = hashlib.sha256(), debut
     while position < fin:
@@ -412,15 +433,15 @@ def _controler_octets(chemin, examen, lue, ajout, position, annule, ceder):
     structure, taille = examen.structure, examen.etat.st_size
     fd = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
     try:
-        _du_disque(fd)
+        du_disque(fd)
         forme, place = structure.champ
         entete = os.pread(fd, len(structure.entete), 0)
         if entete != structure.nouvel_entete(position) or os.fstat(fd).st_size != ajout.fin:
             raise Echec(textes.PREUVE)
         retablie = entete[:place] + structure.entete[place:]    # seule la position reprend sa valeur d'origine
-        if _somme(fd, 0, taille, annule, ceder, retablie) != lue:
+        if somme_de(fd, 0, taille, annule, ceder, retablie) != lue:
             raise Echec(textes.PREUVE)
-        if _somme(fd, taille, ajout.fin, annule, ceder) != ajout.somme.digest():
+        if somme_de(fd, taille, ajout.fin, annule, ceder) != ajout.somme.digest():
             raise Echec(textes.PREUVE)
     finally:
         os.close(fd)
@@ -435,8 +456,8 @@ def _prouver(examen, provisoire, lue, ajout, position, pleines, reduites, annule
     avancer(.65)
     fd = os.open(examen.chemin, os.O_RDONLY | os.O_NOFOLLOW)
     try:
-        _du_disque(fd)
-        if os.fstat(fd).st_size != examen.etat.st_size or _somme(fd, 0, examen.etat.st_size, annule, ceder) != lue:
+        du_disque(fd)
+        if os.fstat(fd).st_size != examen.etat.st_size or somme_de(fd, 0, examen.etat.st_size, annule, ceder) != lue:
             raise Echec(textes.ORIGINAL_CHANGE)
     finally:
         os.close(fd)
@@ -486,7 +507,7 @@ def _prouver(examen, provisoire, lue, ajout, position, pleines, reduites, annule
         os.close(fd)
 
 
-def _poser_attributs(fd, examen):
+def _poser_attributs(fd, examen, dater=True):
     """Repose, sur le fichier neuf, ce qui diffère de l'original."""
     etat, neuf = examen.etat, os.fstat(fd)
     if (neuf.st_uid, neuf.st_gid) != (etat.st_uid, etat.st_gid):
@@ -504,29 +525,31 @@ def _poser_attributs(fd, examen):
     for nom in sorted(examen.attributs, key=lambda n: NOMS_SMB.index(n) + 1 if n in NOMS_SMB else 0):
         if _lire_attributs(fd).get(nom) != examen.attributs[nom]:
             os.setxattr(fd, nom, examen.attributs[nom])
-    if os.fstat(fd).st_mtime_ns != etat.st_mtime_ns:
+    if dater and os.fstat(fd).st_mtime_ns != etat.st_mtime_ns:
         os.utime(fd, ns=(etat.st_atime_ns, etat.st_mtime_ns))
 
 
-def _reprendre_attributs(fd, examen):
-    """E17.11 et E17.13 : propriétaire, droits, attributs étendus, ACL, dates ; puis contrôle strict."""
+def reprendre_attributs(fd, examen, dater=True):
+    """E17.11 et E17.13 : propriétaire, droits, attributs étendus, ACL, dates ; puis contrôle strict. dater : faux
+    pour une image modifiée (lot 24), dont la date est celle de son écriture."""
     try:
-        _poser_attributs(fd, examen)
-        _poser_attributs(fd, examen)    # une ACL peut avoir changé les droits, et l'inverse
+        _poser_attributs(fd, examen, dater)
+        _poser_attributs(fd, examen, dater)    # une ACL peut avoir changé les droits, et l'inverse
     except OSError as e:
         raise Echec(textes.ATTRIBUTS) from e
-    _controler_attributs(fd, examen)
+    controler_attributs(fd, examen, dater)
 
 
-def _controler_attributs(fd, examen):
+def controler_attributs(fd, examen, dater=True):
     etat, neuf = examen.etat, os.fstat(fd)
     garde = textes.PROPRIETAIRE in examen.mentions or (neuf.st_uid, neuf.st_gid) == (etat.st_uid, etat.st_gid)
-    if (not garde or stat.S_IMODE(neuf.st_mode) != stat.S_IMODE(etat.st_mode) or neuf.st_mtime_ns != etat.st_mtime_ns
+    date = not dater or neuf.st_mtime_ns == etat.st_mtime_ns
+    if (not garde or not date or stat.S_IMODE(neuf.st_mode) != stat.S_IMODE(etat.st_mode)
             or _lire_attributs(fd) != examen.attributs or systeme.drapeaux(fd) != examen.drapeaux):
         raise Echec(textes.ATTRIBUTS)
 
 
-def _inchange(examen, chemin, lue=None):
+def inchange_depuis(examen, chemin, lue=None):
     """Lève Echec si l'original, droits et attributs, n'est plus ce qui a été lu.
 
     lue : sa somme. Donnée pour l'original renommé, juste avant qu'il soit supprimé : son contenu est relu, et sa
@@ -543,7 +566,7 @@ def _inchange(examen, chemin, lue=None):
             champs.append('st_ctime_ns')
         if (any(getattr(vu, c) != getattr(etat, c) for c in champs) or _lire_attributs(fd) != examen.attributs
                 or systeme.drapeaux(fd) != examen.drapeaux
-                or lue is not None and _somme(fd, 0, etat.st_size, None, lambda: None) != lue):
+                or lue is not None and somme_de(fd, 0, etat.st_size, None, lambda: None) != lue):
             raise Echec(textes.ORIGINAL_CHANGE)
         _exiger_du_serveur(fd, chemin)    # posés entre-temps par un autre poste
         if systeme.ouvert_ici(vu):
@@ -552,7 +575,7 @@ def _inchange(examen, chemin, lue=None):
         os.close(fd)
 
 
-def _creer(provisoire):
+def creer_provisoire(provisoire):
     """Crée le fichier provisoire et le verrouille si le disque le permet. Celui qu'un arrêt brutal a laissé, que
     plus rien n'écrit, est retiré ; sur un partage, où une autre machine peut l'écrire sans verrou, après une heure."""
     if os.path.lexists(provisoire):
@@ -580,13 +603,13 @@ def _creer(provisoire):
     return fd
 
 
-def _laisser_le_partage(chemin):
+def laisser_le_partage(chemin):
     """Attend que le client d'un partage ait fermé pour de bon et oublié les attributs qu'il gardait."""
     if systeme.partage(chemin):
         time.sleep(DELAI_PARTAGE)
 
 
-def _rouvrir(fd, provisoire):
+def rouvrir(fd, provisoire):
     """Ferme le descripteur d'écriture et rouvre en lecture seule : tout est écrit, le reste ne fait que lire.
     Un serveur peut reposer la date de modification à cette fermeture : elle se contrôle après (E17.13)."""
     ecrit = os.fstat(fd)
@@ -595,7 +618,7 @@ def _rouvrir(fd, provisoire):
     try:
         if not os.path.samestat(os.fstat(lecture), ecrit):
             raise Echec(textes.PREUVE)
-        _laisser_le_partage(provisoire)
+        laisser_le_partage(provisoire)
         try:
             remplacement.verrouiller(lecture, provisoire)
         except BlockingIOError:    # un partage peut refuser un verrou exclusif en lecture : la sûreté s'en passe
@@ -606,7 +629,7 @@ def _rouvrir(fd, provisoire):
     return lecture
 
 
-def _essayer_renommage(provisoire):
+def essayer_renommage(provisoire):
     """Refus avant d'écrire si le disque ne sait pas renommer sans écraser."""
     essai = provisoire + '.essai'
     try:
@@ -626,7 +649,7 @@ def _retirer_neuf(provisoire, neuf):
         pass
 
 
-def _retirer(chemin, provisoire, neuf):
+def retirer_provisoire(chemin, provisoire, neuf):
     """Supprime le fichier provisoire, s'il porte encore ce que cette opération a écrit, et seulement si
     l'original est là, sous son nom ou sous celui de garde."""
     if not (os.path.lexists(chemin) or os.path.lexists(remplacement.garde_de(chemin))):
@@ -649,11 +672,11 @@ def accelerer(chemin_demande, annule=None, avancer=None, ceder=None):
         examen = examiner(chemin_demande)
         chemin, provisoire = examen.chemin, remplacement.partiel_de(examen.chemin)
         source = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
-        fd = _creer(provisoire)
+        fd = creer_provisoire(provisoire)
         neuf = os.fstat(fd)
         JALON('provisoire')
-        _reprendre_attributs(fd, examen)    # sur le fichier vide : un refus n'a encore rien coûté
-        _essayer_renommage(provisoire)
+        reprendre_attributs(fd, examen)    # sur le fichier vide : un refus n'a encore rien coûté
+        essayer_renommage(provisoire)
         lue = _copier(source, fd, examen.structure, examen.etat.st_size, annule, ceder, avancer)
         os.close(source)
         source = None
@@ -663,27 +686,27 @@ def accelerer(chemin_demande, annule=None, avancer=None, ceder=None):
         _ecrire_a(fd, examen.structure.nouvel_entete(position), 0)    # en dernier
         os.fsync(fd)
         JALON('entete')
-        _reprendre_attributs(fd, examen)
+        reprendre_attributs(fd, examen)
         os.fsync(fd)
         ecriture, fd = fd, None
-        fd = _rouvrir(ecriture, provisoire)
-        _reprendre_attributs(fd, examen)    # après la fermeture : la date que le serveur aurait changée
+        fd = rouvrir(ecriture, provisoire)
+        reprendre_attributs(fd, examen)    # après la fermeture : la date que le serveur aurait changée
         JALON('attributs')
         _prouver(examen, provisoire, lue, ajout, position, pleines, reduites, annule, ceder, avancer)
-        _controler_attributs(fd, examen)
+        controler_attributs(fd, examen)
         JALON('preuve')
 
         def inchange():
             verifier(annule)    # dernière annulation possible
-            _inchange(examen, chemin)
+            inchange_depuis(examen, chemin)
 
         def controler():
             if not os.path.samestat(os.lstat(chemin), os.fstat(fd)):
                 raise Echec(textes.PREUVE)
-            _laisser_le_partage(chemin)
+            laisser_le_partage(chemin)
             _controler_octets(chemin, examen, lue, ajout, position, None, lambda: None)
-            _controler_attributs(fd, examen)
-            _inchange(examen, remplacement.garde_de(chemin), lue)    # ce qui va être supprimé, relu
+            controler_attributs(fd, examen)
+            inchange_depuis(examen, remplacement.garde_de(chemin), lue)    # ce qui va être supprimé, relu
 
         garde = remplacement.remplacer(chemin, provisoire, examen.etat, inchange, controler, JALON)
         avancer(1.0)
@@ -702,7 +725,7 @@ def accelerer(chemin_demande, annule=None, avancer=None, ceder=None):
         raise Echec(f'{type(e).__name__} : {e}'[:200]) from e
     finally:
         if neuf is not None:
-            _retirer(chemin, provisoire, neuf)
+            retirer_provisoire(chemin, provisoire, neuf)
         if fd is not None:
             os.close(fd)
         if source is not None:
@@ -729,6 +752,8 @@ def terminer(garde, annule=None, avancer=None, ceder=None):
         if not (stat.S_ISREG(g.st_mode) and stat.S_ISREG(x.st_mode)):
             raise Echec(textes.LIEN)
         _exiger_disque(chemin)
+        if remplacement.marquee(chemin):    # image modifiée : voir original.terminer
+            raise Echec(textes.DIFFERENTS)
 
         def inchanges():
             verifier(annule)
@@ -756,13 +781,13 @@ def terminer(garde, annule=None, avancer=None, ceder=None):
                 or (neuf.ordre, neuf.gros) != (vieux.ordre, vieux.gros) or x.st_size <= g.st_size):
             raise Echec(textes.DIFFERENTS)
         for fd in fds:
-            _du_disque(fd)
+            du_disque(fd)
         _, place = vieux.champ
         tete = os.pread(fx, len(vieux.entete), 0)
         retablie = tete[:place] + vieux.entete[place:]
-        originale = _somme(fg, 0, g.st_size, annule, ceder)
+        originale = somme_de(fg, 0, g.st_size, annule, ceder)
         avancer(.4)
-        if _somme(fx, 0, g.st_size, annule, ceder, retablie) != originale:
+        if somme_de(fx, 0, g.st_size, annule, ceder, retablie) != originale:
             raise Echec(textes.DIFFERENTS)
         avancer(.8)
         try:    # les pages ajoutées se reconnaissent et se lisent

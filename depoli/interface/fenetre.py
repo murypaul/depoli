@@ -88,6 +88,7 @@ class Fenetre(QWidget):
         self.copies = Enregistrement(self, self.vue, self.flottants.avis)
         self.copies.change.connect(self._etat_outils)
         self.copies.ecrit.connect(self.navigation.relister)
+        self.copies.remplace.connect(self.navigation.remplace)
         self.acceleration = Accelerer(self, self.navigation, self.flottants.avis)
         self.copies.autre_ecriture = self.acceleration.occupe
         self.acceleration.change.connect(self._etat_outils)

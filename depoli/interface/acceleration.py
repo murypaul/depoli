@@ -9,7 +9,7 @@ import time
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from depoli import acceleration, remplacement, textes
+from depoli import acceleration, original, remplacement, textes
 from depoli.interface.widgets import bouton_dialogue, bulle, case_dialogue, discret, titre
 from depoli.lecture.erreurs import Annule
 
@@ -355,6 +355,12 @@ class Accelerer(QObject):
     def _terminer(self, chemin, annule, avancer, ceder):
         garde = remplacement.garde_de(chemin)
         nom = os.path.basename(garde)
+        if original.concerne(garde):    # image modifiée : l'original est nommé, jamais supprimé (E24.10)
+            try:
+                nomme = original.terminer(garde)
+            except acceleration.Echec as e:
+                return False, textes.ORIGINAL_CONSERVE.format(nom, e), None, None
+            return False, textes.ORIGINAL_NOMME.format(os.path.basename(nomme)), None, None
         try:
             acceleration.terminer(garde, annule, avancer, ceder)
         except Annule:
@@ -456,7 +462,8 @@ class Accelerer(QObject):
         """Un dossier parcouru garde les restes d'un arrêt : voir remplacement.reprendre et nettoyer."""
         def travailler():
             self.repris.emit(*remplacement.reprendre([g for g in gardes if g.endswith(remplacement.GARDE)]))
-            remplacement.nettoyer([g for g in gardes if g.endswith(remplacement.SUFFIXE_PARTIEL)])
+            remplacement.nettoyer([g for g in gardes
+                                   if g.endswith((remplacement.SUFFIXE_PARTIEL, remplacement.SUFFIXE_MARQUE))])
 
         if self._reprise is None or not self._reprise.is_alive():
             self._reprise = threading.Thread(target=travailler)

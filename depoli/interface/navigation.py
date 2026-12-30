@@ -24,6 +24,7 @@ class Navigation(QObject):
         self._montre = [None, None]    # chemin dont chaque côté montre l'image ou l'erreur
         self.dossiers = {}             # dossier -> images, pour les côtés affichés
         self.garder = False            # zoom, position et réglages conservés d'une image à l'autre
+        self.au_repos = {}             # fichier réécrit -> original.Resultat, jusqu'à ce qu'il soit relu
         self.sens = 1                  # du dernier défilement : le préchargement va d'abord par là
         self.chargeur = chargeur.Chargeur(budget, lire=lire)
         self.chargeur.charge.connect(self._recu, Qt.QueuedConnection)
@@ -149,6 +150,7 @@ class Navigation(QObject):
                 continue    # chargement périmé, ou de l'autre côté
             self._montre[k] = chemin
             if isinstance(resultat, Illisible):
+                self._mettre_au_repos(getattr(resultat, 'image', None))
                 self.vue.vider(textes.ILLISIBLE.format(dossier.nom(chemin), resultat), k,
                                getattr(resultat, 'image', None))
                 self.a_renseigner.emit()
@@ -156,6 +158,7 @@ class Navigation(QObject):
                 self._afficher(resultat, k)
 
     def _afficher(self, image, k):
+        self._mettre_au_repos(image)
         self.vue.montrer(image, k)
         self.a_renseigner.emit()
 
@@ -190,6 +193,21 @@ class Navigation(QObject):
         if fichier in [self.chemins[k] for k in self.vue.cotes()]:
             self.demander()
         self.relister(fichier)
+
+    def remplace(self, resultat):
+        """L'image modifiée a pris la place de son original (E24.9) : relue, et ce qui y a été écrit revient au
+        repos quand elle arrive, pas avant."""
+        self.au_repos[resultat.chemin] = resultat
+        self.vue.rognage.remplace(resultat)
+        self.relire(resultat.chemin)
+
+    def _mettre_au_repos(self, image):
+        resultat = self.au_repos.get(getattr(image, 'chemin', None))
+        if resultat is None or image.signature == resultat.avant:
+            return
+        del self.au_repos[image.chemin]
+        cotes = [k for k in self.vue.cotes() if self.chemins[k] == image.chemin]
+        self.vue.au_repos(cotes, resultat.pose, resultat.reglages)
 
     def abandonner(self):
         """Arrête les lectures et calculs des images qui ne sont plus à l'écran."""

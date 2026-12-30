@@ -6,6 +6,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ### Ajouté
 
+- « Enregistrer » sur l'original : même nom, même format. « Garder l'original à côté », coché à chaque fois, le renomme `<nom>_original` ; décoché, une confirmation nomme ce qui sera perdu. Remplacement par renommages, après relecture.
+- Les métadonnées qu'un fichier neuf n'aura pas (note du fabricant, vignette, GeoTIFF, balises privées, XMP étendu…) sont nommées avant l'écriture, copie TIFF comprise.
 - « Enregistrer une copie » : PNG, JPEG XL, JPEG 2000, WebP et JPEG en plus du TIFF. Le format de l'original est proposé quand il peut porter l'image ; l'extension tapée choisit le format.
 - JPEG vers JPEG sans rognage ni tons : sans recompression, seule l'orientation change.
 - Copie JPEG avec perte : qualité réglable.
@@ -13,7 +15,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ### Modifié
 
-- Dialogue « Enregistrer une copie » : format, qualité, modifications à écrire, ouverture rapide (TIFF).
+- « Enregistrer une copie… » devient « Enregistrer… » : où, format, qualité, modifications à écrire, ouverture rapide (TIFF).
 
 ### Corrigé
 

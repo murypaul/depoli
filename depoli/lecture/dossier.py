@@ -3,7 +3,7 @@ import os
 import re
 import unicodedata
 
-from depoli.remplacement import GARDE, SUFFIXE_PARTIEL
+from depoli.remplacement import GARDE, SUFFIXE_MARQUE, SUFFIXE_PARTIEL
 
 EXTENSIONS_RTI = ('.ptm', '.rti', '.hsh')
 EXTENSIONS_COURANTES = ('.webp', '.avif', '.jxl', '.gif', '.jp2', '.j2k', '.jpx', '.j2c')
@@ -47,7 +47,7 @@ def lister(chemin, gardes=None):
     try:
         with os.scandir(dossier) as entrees:
             for e in entrees:
-                if gardes is not None and e.name.endswith((GARDE, SUFFIXE_PARTIEL)) and not e.is_dir():
+                if gardes is not None and e.name.endswith((GARDE, SUFFIXE_PARTIEL, SUFFIXE_MARQUE)) and not e.is_dir():
                     gardes.append(e.path)
                 if not e.name.startswith('.') and e.name.lower().endswith(EXTENSIONS) and not e.is_dir():
                     noms.add(e.name)

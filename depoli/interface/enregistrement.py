@@ -1,4 +1,5 @@
-"""Dialogue « Enregistrer une copie », fil d'écriture et avis. Aucune écriture ici : voir copie.py."""
+"""Dialogue « Enregistrer » (copie ou original), fil d'écriture et avis. Aucune écriture ici : voir copie.py et
+original.py."""
 import os
 import threading
 
@@ -15,8 +16,9 @@ from PySide6.QtWidgets import (
 )
 
 from depoli import cadre as cadres
-from depoli import copie, formats_copie, rendu, textes
+from depoli import copie, formats_copie, inventaire, original, remplacement, rendu, textes
 from depoli.filtres import AUCUN
+from depoli.interface.acceleration import Dialogue as Confirmation
 from depoli.interface.vue import DIFFERENCE
 from depoli.interface.widgets import (
     Curseur,
@@ -36,6 +38,7 @@ from depoli.orientation import DROIT
 
 DUREE_AVIS = 4000    # ms
 LARGEUR = 560        # du dialogue
+ATTENTE_LECTURE = .2    # s : un fichier local répond avant que le dialogue paraisse ; au-delà, il n'est pas attendu
 
 
 def resume(pose, reglages, rogne=False):
@@ -56,12 +59,12 @@ def resume(pose, reglages, rogne=False):
     return texte[0].upper() + texte[1:]
 
 
-class Formats(QWidget):
-    """Les formats côte à côte, un seul choisi. Tab mène au choisi, les flèches passent à un autre."""
+class Segment(QWidget):
+    """Des choix côte à côte, un seul pris. Tab mène au choisi, les flèches passent à un autre."""
 
     choisi = Signal(str)
 
-    def __init__(self):
+    def __init__(self, choix):
         super().__init__()
         self.setObjectName('segment')
         self.setAttribute(Qt.WA_StyledBackground)
@@ -69,16 +72,16 @@ class Formats(QWidget):
         boite.setContentsMargins(2, 2, 2, 2)
         boite.setSpacing(2)
         self.boutons = {}
-        for cle in formats_copie.FORMATS:
-            b = bouton(textes.FORMATS[cle], coche=True)
+        for cle, libelle in choix.items():
+            b = bouton(libelle, coche=True)
             b.clicked.connect(lambda _=False, cle=cle: self.choisi.emit(cle))
             b.installEventFilter(self)
             boite.addWidget(b, 1)
             self.boutons[cle] = b
 
     def montrer(self, cle, causes):
-        """`cle` choisi ; causes : {format: pourquoi il est grisé, ou ''}."""
-        entree = cle if not causes[cle] else next(f for f in formats_copie.FORMATS if not causes[f])
+        """`cle` choisi ; causes : {choix: pourquoi il est grisé, ou ''}."""
+        entree = cle if not causes[cle] else next((f for f in self.boutons if not causes[f]), None)
         for f, b in self.boutons.items():
             b.setChecked(f == cle)
             b.setEnabled(not causes[f])
@@ -95,6 +98,45 @@ class Formats(QWidget):
         self.choisi.emit(cible)
         self.boutons[cible].setFocus(Qt.TabFocusReason)
         return True
+
+
+class Fichier(QObject):
+    """Ce que le fichier de l'original dit, lu hors du fil de l'interface : ce qu'un fichier neuf n'aura pas, et,
+    s'il peut être remplacé d'après l'image, son examen."""
+
+    lu = Signal(object)    # (noms perdus, original.Examen, cause du refus, ou None), à chaque réponse
+    fini = Signal()
+
+    def __init__(self, parent, chemin, remplacable):
+        super().__init__(parent)
+        self.chemin, self.remplacable = chemin, remplacable
+        self.resultat = None
+        self.fil = threading.Thread(target=self._lire, daemon=True)
+
+    def _lire(self):
+        noms = inventaire.inventorier(self.chemin)
+        if self.remplacable:
+            self._dire(noms, None)    # la copie n'attend pas l'examen de l'original
+            try:
+                examen = original.examiner(self.chemin)
+            except copie.Echec as e:
+                examen = str(e)
+            except Exception as e:    # un fichier inattendu : pas de remplacement
+                examen = f'{type(e).__name__} : {e}'[:200]
+            self._dire(noms, examen)
+        else:
+            self._dire(noms, None)
+        try:
+            self.fini.emit()
+        except RuntimeError:
+            pass
+
+    def _dire(self, noms, examen):
+        self.resultat = noms, examen
+        try:
+            self.lu.emit(self.resultat)
+        except RuntimeError:    # la fenêtre a disparu entre-temps
+            pass
 
 
 class Metadonnees(QObject):
@@ -137,11 +179,15 @@ class Dialogue(QDialog):
         self.image, self.pose, self.reglages = image, pose, reglages
         self.cadre = cadre
         rogner = rogner and cadre is not None
-        self.destination, self._propose, self._choisi = '', None, False
-        self.cle, self._format_choisi = 'tif', False
+        self._propose, self._choisi = None, False
+        self._copie = ''    # nom de la copie, gardé quand on passe par « L'original »
+        self.cle, self._format_choisi = 'tif', None
+        self.sur = 'copie'    # « Une copie » à chaque ouverture (E24.1)
         self._source = None    # métadonnées, lues quand un format peut en perdre
         self._lecture = None
-        self.setWindowTitle(textes.COPIE)
+        self._fichier = None    # (noms perdus, examen de l'original), quand le fil les a rendus
+        self.confirmation = None
+        self.setWindowTitle(textes.ENREGISTRER)
         self.setModal(True)
         fond = QFrame()
         fond.setObjectName('dialogue')
@@ -151,7 +197,7 @@ class Dialogue(QDialog):
         boite.setSpacing(8)
         self.resume = discret(resume(pose, reglages, rogner))
         self.resume.setWordWrap(True)
-        boite.addWidget(titre(textes.COPIE))
+        boite.addWidget(titre(textes.ENREGISTRER))
         boite.addWidget(self.resume)
         if outils:
             self.outils = discret(textes.COPIE_OUTILS)
@@ -161,8 +207,17 @@ class Dialogue(QDialog):
             boite.addWidget(self.calcule)
 
         boite.addSpacing(6)
+        boite.addWidget(discret(textes.OU))
+        self.ou = Segment(textes.DESTINATIONS)
+        self.ou.choisi.connect(self.choisir_destination)
+        boite.addWidget(self.ou)
+        self.refus_original = discret()
+        self.refus_original.setWordWrap(True)
+        boite.addWidget(self.refus_original)
+
+        boite.addSpacing(6)
         boite.addWidget(discret(textes.FORMAT))
-        self.formats = Formats()
+        self.formats = Segment({cle: textes.FORMATS[cle] for cle in formats_copie.FORMATS})
         self.formats.choisi.connect(self.choisir_format)
         boite.addWidget(self.formats)
         self.refus = discret()
@@ -214,7 +269,19 @@ class Dialogue(QDialog):
         self.filet = _filet()
         boite.addWidget(self.filet)
         boite.addWidget(self.c_rapide)
-        for case in (self.c_rotation, self.c_cadre, self.c_tons, self.c_rapide):
+        self.rangee_garde = QWidget()
+        garde = QVBoxLayout(self.rangee_garde)
+        garde.setContentsMargins(0, 0, 0, 0)
+        garde.setSpacing(0)
+        self.c_garder = case_dialogue(textes.GARDER_ORIGINAL)
+        self.c_garder.setChecked(True)    # à chaque ouverture (E24.2)
+        self.nom_garde = Nom()
+        self.nom_garde.setObjectName('discret')
+        self.nom_garde.setContentsMargins(26, 0, 0, 0)
+        garde.addWidget(self.c_garder)
+        garde.addWidget(self.nom_garde)
+        boite.addWidget(self.rangee_garde)
+        for case in (self.c_rotation, self.c_cadre, self.c_tons, self.c_rapide, self.c_garder):
             if case is not None:
                 case.toggled.connect(lambda _: self._dire())
 
@@ -249,6 +316,7 @@ class Dialogue(QDialog):
         dehors.setContentsMargins(0, 0, 0, 0)
         dehors.setSizeConstraint(QLayout.SetFixedSize)    # suit les éléments qui paraissent et disparaissent
         dehors.addWidget(fond)
+        self._lire_fichier()
         self._dire()
         self.annuler.setFocus()    # Entrée n'écrit pas sans un choix
 
@@ -271,21 +339,75 @@ class Dialogue(QDialog):
         return self.cadre if self.c_cadre is not None and self.c_cadre.isChecked() else None
 
     def rapide(self):
-        return self.cle == 'tif' and self.c_rapide.isChecked()
+        return self.sur == 'copie' and self.cle == 'tif' and self.c_rapide.isChecked()
 
     def choisir_format(self, cle):
-        self.cle, self._format_choisi = cle, True
+        if self.sur == 'copie':    # sur l'original, le format est le sien
+            self._format_choisi = cle
         self._dire()
+
+    def choisir_destination(self, sur):
+        self.sur = sur
+        self._dire()
+
+    def _lire_fichier(self):
+        if getattr(self.image, 'calculee', False) or self.image.vectoriel:
+            return
+        # rattaché à la fenêtre : le fil peut finir après le dialogue
+        lecture = Fichier(self.parent(), self.image.chemin, not original.empeche(self.image))
+        lecture.lu.connect(self._recevoir_fichier, Qt.QueuedConnection)
+        lecture.fini.connect(lecture.deleteLater, Qt.QueuedConnection)
+        lecture.fil.start()
+        lecture.fil.join(ATTENTE_LECTURE)
+        self._fichier = lecture.resultat
+
+    def _recevoir_fichier(self, resultat):
+        if self._fichier != resultat:
+            self._fichier = resultat
+            self._dire()
+
+    def _examen(self):
+        """original.Examen, cause du refus, ou None tant que le fichier n'a pas répondu."""
+        return self._fichier and self._fichier[1]
+
+    def _refus_original(self):
+        """(cause qui grise « L'original », examen en cours)."""
+        refus = original.empeche(self.image)
+        if refus:
+            return refus, False
+        image, cadre = self.image, self.cadre_choisi()
+        # sur l'original, pas d'écriture par morceaux : l'image, ou son cadre, se lit d'un bloc
+        if isinstance(image, zones.HorsMemoire) and (self.hors and cadre is None or not image.tient(cadre)):
+            return textes.FORMAT_GRAND, False
+        possibles = (self.pose != DROIT or self.cadre is not None
+                     or self.c_tons.isEnabled())    # rien à enregistrer (E24.8)
+        if not possibles:
+            return textes.RIEN_A_ENREGISTRER, False
+        examen = self._examen()
+        if examen is None:
+            return '', True
+        return (examen, False) if isinstance(examen, str) else ('', False)
+
+    @property
+    def destination(self):
+        """Le fichier qui sera écrit : la copie, ou l'original."""
+        return self.image.chemin if self.sur == 'original' else self._copie
+
+    @destination.setter
+    def destination(self, chemin):
+        self._copie = chemin
 
     def _nommer(self):
         """Le nom proposé suit le cadre et le format ; un nom choisi ne change que d'extension."""
+        if self.sur == 'original':
+            return
         ext = formats_copie.extension(self.cle, self.image.chemin)
         if not self._choisi:
             cle = textes.NOM_ROGNAGE if self.cadre_choisi() else None, ext
             if cle != self._propose:
-                self._propose, self.destination = cle, copie.proposer(self.image.chemin, *cle)
-        elif formats_copie.du_nom(self.destination) != self.cle:
-            self.destination = os.path.splitext(self.destination)[0] + ext
+                self._propose, self._copie = cle, copie.proposer(self.image.chemin, *cle)
+        elif formats_copie.du_nom(self._copie) != self.cle:
+            self._copie = os.path.splitext(self._copie)[0] + ext
 
     def _pertes(self):
         """(métadonnées que le format ne reprend pas, cause si elles sont illisibles, lecture en cours)."""
@@ -318,25 +440,46 @@ class Dialogue(QDialog):
         cadre = self.cadre_choisi()
         tons = reglages is not None and reglages != rendu.NEUTRE
         causes = {f: formats_copie.empeche(f, image, pose, cadre, tons) for f in formats_copie.FORMATS}
-        if not self._format_choisi:    # celui de l'original s'il peut porter l'image ; rien n'est retenu
-            origine = formats_copie.de_l_original(image)
-            self.cle = origine if origine and not causes[origine] else 'tif'
-        cle = self.cle
-        self.formats.montrer(cle, causes)
+        refus, examen_en_cours = self._refus_original()
+        sur = self.sur == 'original'
+        self.ou.montrer(self.sur, {'copie': '', 'original': refus or (textes.ORIGINAL_EXAMEN if examen_en_cours
+                                                                      else '')})
+        self.refus_original.setText(textes.ORIGINAL_REFUS.format(refus[:1].lower() + refus[1:]) if refus else
+                                    textes.ORIGINAL_EXAMEN if examen_en_cours else '')
+        self.refus_original.setVisible(bool(refus) or examen_en_cours)
+
+        origine = formats_copie.de_l_original(image)
+        if sur:
+            cle = origine
+        else:    # celui de l'original s'il peut porter l'image ; rien n'est retenu
+            cle = self._format_choisi or (origine if origine and not causes[origine] else 'tif')
+        self.cle = cle
+        self.formats.montrer(cle, {f: causes[f] if not sur or f == cle else textes.FORMAT_FIXE
+                                   for f in formats_copie.FORMATS})
         groupes = {}
         for f, cause in causes.items():
-            if cause:
+            if cause and (not sur or f == cle):
                 groupes.setdefault(cause[0].lower() + cause[1:], []).append(textes.FORMATS[f])
         self.refus.setText('\n'.join(textes.FORMAT_REFUS.format(', '.join(n), c) for c, n in groupes.items()))
         self.refus.setVisible(bool(groupes))
         self._nommer()
         self.fichier.dire(textes.COPIE_FICHIER.format(os.path.basename(self.destination)))
         self.fichier.setToolTip(bulle(self.destination))
+        self.changer.setVisible(not sur)
+        self.rangee_garde.setVisible(sur)
+        self.nom_garde.setVisible(sur and self.c_garder.isChecked())
+        if sur:
+            try:
+                prochain = os.path.basename(remplacement.nom_libre(image.chemin))
+            except OSError:
+                prochain = ''
+            self.nom_garde.dire(prochain)
+        self.valider.setText(textes.ORIGINAL_VALIDER if sur else textes.COPIE_VALIDER)
 
         recopie = formats_copie.sans_recompression(cle, image, cadre, tons)
         self.rangee_qualite.setVisible(cle == 'jpg' and not recopie)
-        self.filet.setVisible(cle == 'tif')
-        self.c_rapide.setVisible(cle == 'tif')
+        self.filet.setVisible(cle == 'tif' or sur)
+        self.c_rapide.setVisible(cle == 'tif' and not sur)
 
         bits = formats_copie.profondeur(cle, image, tons)
         # les valeurs propres au fichier s'écrivent telles quelles
@@ -349,28 +492,81 @@ class Dialogue(QDialog):
             details.append(textes.COPIE_PAGE.format(image.pages))
         self.format.setText('   '.join(details))
 
-        avis, illisible, attente = [], '', False
+        avis, illisible, attente, noms = [], '', False, []
         if not recopie:
             if bits == 8 and not image.origine and image.bits > 8:
                 avis.append(textes.REDUITS.format(image.bits))
             if tons:
                 avis.append(textes.TONS_8_BITS if bits == 8 else textes.COPIE_RECALCULEES)
-            if cle == 'jpg' and formats_copie.de_l_original(image) == 'jpg':
+            if sur and bits == 16 and image.bits < 16:
+                avis.append(textes.PASSE_16.format(image.bits))
+            if cle == 'jpg' and origine == 'jpg':
                 avis.append(textes.RECOMPRESSE)
-            if cle != 'tif' and not causes[cle]:
-                pertes, illisible, attente = self._pertes()
-                if pertes:
-                    avis.append(textes.NON_REPRIS.format(', '.join(pertes)))
+            if not causes[cle]:
+                if cle != 'tif':
+                    noms, illisible, attente = self._pertes()
+                attente = attente or self._fichier is None and not getattr(image, 'calculee', False) \
+                    and not image.vectoriel
+                if self._fichier:
+                    noms = noms + self._fichier[0]
+                    if cadre is not None and self._source:
+                        noms += inventaire.cadrage(self._source)
+                noms = list(dict.fromkeys(noms))
+                if noms:
+                    avis.append(textes.NON_REPRIS.format(', '.join(noms)))
+        self._noms = noms
+        examen = self._examen()
+        if sur and isinstance(examen, original.Examen):
+            # la date de création reste à `_original` : dite seulement quand il n'est pas gardé
+            avis += [m for m in examen.mentions if m != textes.CREATION]
         self.avertissements.setText('\n'.join(avis))
         self.avertissements.setVisible(bool(avis))
 
-        cause = causes[cle] or (textes.NOM_PRIS if copie.existe(self.destination) else illisible)
+        cause = causes[cle] or (refus if sur else textes.NOM_PRIS if copie.existe(self.destination) else '') \
+            or illisible
+        if not cause and sur and pose == DROIT and not tons and cadre is None:
+            cause = textes.RIEN_A_ENREGISTRER
         if not cause and self.rapide() and isinstance(image, zones.HorsMemoire):
             cause = image.empeche_copie(pose, cadre)
+        attente = attente or sur and self._fichier is None
         self.erreur.setText(cause)
         self.erreur.setVisible(bool(cause))
         self.attente.setVisible(attente)
         self.valider.setEnabled(not cause and not attente)
+
+    def garder(self):
+        """None pour une copie ; sinon, vrai si l'original est gardé à côté."""
+        return self.c_garder.isChecked() if self.sur == 'original' else None
+
+    def pertes_definitives(self):
+        """Ce que la confirmation nomme avant de supprimer l'original (E24.3)."""
+        image, reglages, cadre = self.image, self.choix()[1], self.cadre_choisi()
+        tons = reglages is not None and reglages != rendu.NEUTRE
+        lignes = [textes.PERTE_NOTE.format(os.path.basename(image.chemin))]
+        if cadre is not None:
+            lignes.append(textes.PERTE_PIXELS)
+        if tons:
+            lignes.append(textes.PERTE_TONS)
+        if self.cle == 'jpg' and not formats_copie.sans_recompression('jpg', image, cadre, tons):
+            lignes.append(textes.PERTE_JPEG)
+        if self._noms:
+            lignes.append(textes.NON_REPRIS.format(', '.join(self._noms)))
+        examen = self._examen()
+        return lignes + (examen.mentions if isinstance(examen, original.Examen) else [])
+
+    def accept(self):
+        if self.sur == 'copie':
+            super().accept()
+            return
+        if not self.valider.isEnabled():
+            return
+        if self.c_garder.isChecked():
+            super().accept()
+            return
+        self.confirmation = Confirmation(self, textes.PERTE_TITRE, self.pertes_definitives(), textes.COPIE_ANNULER,
+                                         textes.PERTE_VALIDER)
+        self.confirmation.accepted.connect(lambda: QDialog.accept(self))
+        self.confirmation.open()
 
     def demander_destination(self):
         filtres = {f: textes.FILTRE_COPIE.format(textes.FORMATS[f], ' '.join('*' + e for e in connues))
@@ -390,8 +586,8 @@ class Dialogue(QDialog):
     def choisir(self):
         chemin = self.demander_destination()
         if chemin:
-            self.destination, self.cle = copie.nommer(os.path.abspath(chemin), self.cle)
-            self._choisi = self._format_choisi = True
+            self._copie, self._format_choisi = copie.nommer(os.path.abspath(chemin), self.cle)
+            self._choisi = True
             self._dire()
 
     def choix(self):
@@ -411,13 +607,15 @@ class Ecriture(QObject):
         self._fil = None
         self.annule = threading.Event()
         self.destination = ''
+        self.garder = None    # None : une copie ; sinon l'original est remplacé
 
     def occupe(self):
         return self._fil is not None
 
-    def lancer(self, image, destination, pose, reglages, rapide=False, cadre=None, qualite=formats_copie.QUALITE):
+    def lancer(self, image, destination, pose, reglages, rapide=False, cadre=None, qualite=formats_copie.QUALITE,
+               garder=None):
         self.annule = threading.Event()
-        self.destination = destination
+        self.destination, self.garder = destination, garder
         # pas un fil démon : à la sortie, Python attend qu'il ait retiré son fichier provisoire
         self._fil = threading.Thread(target=self._travailler, args=(image, destination, pose, reglages, self.annule,
                                                                     rapide, cadre, qualite))
@@ -433,8 +631,11 @@ class Ecriture(QObject):
                 self.avance.emit(dit)
 
         try:
-            resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer, cadre,
-                                         qualite)
+            if self.garder is None:
+                resultat = copie.enregistrer(image, destination, pose, reglages, annule, rapide, avancer, cadre,
+                                             qualite)
+            else:
+                resultat = original.enregistrer(image, pose, reglages, cadre, qualite, self.garder, annule)
         except Annule:
             resultat = None
         except copie.Echec as e:
@@ -492,10 +693,11 @@ class Avis(QWidget):
 
 
 class Enregistrement(QObject):
-    """La commande « Enregistrer une copie » de la fenêtre : dialogue, écriture, avis."""
+    """La commande « Enregistrer » de la fenêtre : dialogue, écriture, avis."""
 
     change = Signal()       # la copie devient possible, ou ne l'est plus
     ecrit = Signal(str)     # chemin de la copie faite
+    remplace = Signal(object)    # original.Resultat : l'original a été remplacé
 
     def __init__(self, fenetre, vue, avis):
         super().__init__(fenetre)
@@ -540,8 +742,11 @@ class Enregistrement(QObject):
         d = self.dialogue
         if self.ecriture.occupe() or self.autre_ecriture():
             return
+        if d.garder() is not None:
+            self.vue.porter(d.choix()[0])
         self.avis.dire(textes.COPIE_EN_COURS, en_cours=True)
-        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.rapide(), d.cadre_choisi(), d.qualite.value())
+        self.ecriture.lancer(d.image, d.destination, *d.choix(), d.rapide(), d.cadre_choisi(), d.qualite.value(),
+                             d.garder())
         self.change.emit()
         self.fenetre.setFocus()
 
@@ -554,7 +759,19 @@ class Enregistrement(QObject):
         if resultat is None:
             self.avis.hide()
         elif isinstance(resultat, copie.Echec):
-            self.avis.dire(textes.COPIE_ECHEC.format(resultat))
+            if self.ecriture.garder is None:
+                self.avis.dire(textes.COPIE_ECHEC.format(resultat))
+            else:
+                self.avis.dire(textes.ORIGINAL_ECHEC.format(resultat))
+                self.ecrit.emit(self.ecriture.destination)    # un nom de garde resté est repris au listage
+        elif isinstance(resultat, original.Resultat):
+            texte, conserve = textes.ORIGINAL_REMPLACE.format(os.path.basename(resultat.chemin)), resultat.conserve
+            reste = bool(conserve) and conserve.endswith(remplacement.GARDE)
+            if conserve:
+                gabarit = textes.ORIGINAL_GARDE if reste else textes.ORIGINAL_NOMME
+                texte += '. ' + gabarit.format(os.path.basename(conserve))
+            self.avis.dire(texte, bref=not reste)
+            self.remplace.emit(resultat)
         else:
             self.avis.dire(textes.COPIE_FAITE.format(os.path.basename(resultat)), bref=True)
             self.ecrit.emit(resultat)

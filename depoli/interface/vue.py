@@ -67,6 +67,7 @@ class Aides:
     filtres: Filtres = AUCUN
     regle: bool = False
     pipette: bool = False
+    porte: tuple = None                # pose en cours d'écriture sur l'original : les retournements d'alors
 
     def sans_reglage(self):
         """La grille et les zones écrêtées restent."""
@@ -731,6 +732,32 @@ class Vue(QWidget):
     def _tourner_position(self, t):
         self._fx, self._fy = appliquer(t, self._fx, self._fy)
         self._pose_commune = composer(t, self._pose_commune)
+
+    def porter(self, pose):
+        """Un enregistrement sur l'original écrit `pose` : retient les côtés qui la montrent."""
+        self.aides = [replace(a, porte=a.miroirs if pose != DROIT and a.pose == pose else None) for a in self.aides]
+
+    def au_repos(self, cotes, pose, reglages):
+        """La pose et les tons viennent d'être écrits dans le fichier que montrent ces côtés. Il reste à l'écran
+        l'écart exact : la pose courante composée avec l'inverse de la pose écrite. Des tons écrits reviennent au
+        neutre, même changés depuis : l'ordre des calculs ne permet pas d'exprimer l'écart. Un côté remis à zéro
+        depuis le lancement, et non retouché, montre déjà le fichier tel qu'il est."""
+        tournes = set()
+        for k in cotes:
+            a = self.aides[k]
+            if pose != DROIT and (a.porte is not None or a.pose != DROIT):
+                reste = composer(a.pose, transposee(pose))
+                miroirs = (False, False) if reste == DROIT else a.miroirs
+                if a.porte is not None:
+                    h, v = a.porte if reste[0] else a.porte[::-1]    # un quart de tour les échange
+                    miroirs = a.miroirs[0] ^ h, a.miroirs[1] ^ v
+                a = replace(a, pose=reste, miroirs=miroirs)
+                tournes.add(k)
+            if reglages is not None:
+                a = replace(a, reglages=rendu.NEUTRE)
+            self.aides[k] = replace(a, porte=None)
+        if tournes.issuperset(self.cotes()):
+            self._pose_commune = composer(self._pose_commune, transposee(pose))
 
     def regler(self, **valeurs):
         for c in self.vises():

@@ -3,8 +3,8 @@
 Le TIFF s'écrit ici, les autres formats dans formats_copie.py. Fichier provisoire créé en exclusivité dans le
 dossier d'arrivée, relu, puis mis en place sans jamais écraser. Aucun chemin existant n'est ouvert en écriture.
 
-Seul autre écrivain de fichiers d'images : acceleration.py, qui écrit de la même façon un fichier neuf, et
-remplacement.py, seul à remplacer un fichier de l'opérateur."""
+Autres écrivains de fichiers d'images : acceleration.py et original.py, qui écrivent de la même façon un fichier
+neuf (original.py par la mécanique d'ici), et remplacement.py, seul à remplacer un fichier de l'opérateur."""
 import errno
 import math
 import os
@@ -105,6 +105,11 @@ def cause(e):
                errno.EPERM: textes.REFUSE, errno.EROFS: textes.LECTURE_SEULE, errno.ENOENT: textes.DOSSIER_ABSENT,
                errno.ENAMETOOLONG: textes.NOM_TROP_LONG, errno.EFBIG: textes.TROP_GROS_DISQUE}
     return connues.get(e.errno) or e.strerror or str(e)
+
+
+def reouvrir(provisoire):
+    """Un fichier neuf déjà créé, rouvert pour y écrire, sans le tronquer."""
+    return open(provisoire, 'r+b')
 
 
 def _intact(image):
@@ -604,6 +609,49 @@ def _placer(provisoire, destination):
         raise
 
 
+def verifier_demande(cle, image, pose, reglages, cadre, rapide):
+    """Refus qui tiennent à ce qui est demandé, avant toute lecture ; rend (réglages, cadre) normalisés."""
+    if empeche(image):
+        raise Echec(empeche(image))
+    if reglages is not None and reglages == rendu.NEUTRE:
+        reglages = None
+    if reglages is not None and not tons_possibles(image):
+        raise Echec(textes.TONS_CONVERTIS if image.origine else textes.TONS_IMPOSSIBLES)
+    if rapide and cle != 'tif':
+        raise Echec(textes.RAPIDE_TIFF)
+    if rapide and not rapide_possible(image):
+        raise Echec(textes.RAPIDE_ORIGINE)
+    if cadre is not None:
+        if getattr(image, 'calculee', False):
+            raise Echec(textes.ROGNAGE_RTI)
+        cadre = cadres.Cadre(*map(int, cadre))
+        if not cadres.valable(cadre, image.largeur, image.hauteur):
+            raise Echec(textes.ROGNAGE_HORS)
+    refus = formats_copie.empeche(cle, image, pose, cadre, reglages is not None)
+    if refus:
+        raise Echec(refus)
+    return reglages, cadre
+
+
+def preparer(cle, image, dossier, pose, reglages, annule, rapide, avancer, cadre, qualite):
+    """(écrire dans le fichier ouvert, relire le fichier écrit) pour une demande vérifiée ; `dossier` : celui
+    d'arrivée. Aussi pour l'enregistrement sur l'original (original.py) : une seule mécanique d'écriture."""
+    if formats_copie.sans_recompression(cle, image, cadre, reglages is not None):
+        return _recopie(image, pose, annule)
+    calculee = getattr(image, 'calculee', False)
+    if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
+        image = image.figer()
+    try:
+        source = balises.Balises() if calculee else balises.lire(image.chemin)
+    except balises.Illisibles:
+        raise Echec(textes.METADONNEES) from None
+    # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
+    icc = source.icc or image.profil.octets or None
+    if cle == 'tif':
+        return _tiff(image, source, icc, dossier, pose, reglages, annule, rapide, avancer, cadre)
+    return _autre(cle, image, source, icc, pose, reglages, annule, cadre, qualite)
+
+
 def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapide=False, avancer=None,
                 cadre=None, qualite=formats_copie.QUALITE):
     """Écrit la copie de `image` sous `destination`, qui ne doit pas exister ; son extension dit le format.
@@ -622,45 +670,12 @@ def enregistrer(image, destination, pose=DROIT, reglages=None, annule=None, rapi
         cle = formats_copie.du_nom(destination)
         if cle is None:
             raise Echec(textes.EXTENSION)
-        if empeche(image):
-            raise Echec(empeche(image))
-        if reglages is not None and reglages == rendu.NEUTRE:
-            reglages = None
-        if reglages is not None and not tons_possibles(image):
-            raise Echec(textes.TONS_CONVERTIS if image.origine else textes.TONS_IMPOSSIBLES)
-        if rapide and cle != 'tif':
-            raise Echec(textes.RAPIDE_TIFF)
-        if rapide and not rapide_possible(image):
-            raise Echec(textes.RAPIDE_ORIGINE)
+        reglages, cadre = verifier_demande(cle, image, pose, reglages, cadre, rapide)
         _intact(image)
         if existe(destination):
             raise Echec(textes.NOM_PRIS)
-        calculee = getattr(image, 'calculee', False)
-        if cadre is not None:
-            if calculee:
-                raise Echec(textes.ROGNAGE_RTI)
-            cadre = cadres.Cadre(*map(int, cadre))
-            if not cadres.valable(cadre, image.largeur, image.hauteur):
-                raise Echec(textes.ROGNAGE_HORS)
-        refus = formats_copie.empeche(cle, image, pose, cadre, reglages is not None)
-        if refus:
-            raise Echec(refus)
-        if formats_copie.sans_recompression(cle, image, cadre, reglages is not None):
-            ecrire, relire = _recopie(image, pose, annule)
-        else:
-            if calculee:    # RTI : l'image est calculée ici, sans métadonnées à reprendre
-                image = image.figer()
-            try:
-                source = balises.Balises() if calculee else balises.lire(image.chemin)
-            except balises.Illisibles:
-                raise Echec(textes.METADONNEES) from None
-            # un profil décrit sans ICC (nclx d'un HEIF) est écrit en ICC
-            icc = source.icc or image.profil.octets or None
-            if cle == 'tif':
-                ecrire, relire = _tiff(image, source, icc, os.path.dirname(destination), pose, reglages, annule,
-                                       rapide, avancer, cadre)
-            else:
-                ecrire, relire = _autre(cle, image, source, icc, pose, reglages, annule, cadre, qualite)
+        ecrire, relire = preparer(cle, image, os.path.dirname(destination), pose, reglages, annule, rapide, avancer,
+                                  cadre, qualite)
         _intact(image)    # métadonnées et pixels viennent du même fichier
 
         dossier, nom = os.path.split(destination)

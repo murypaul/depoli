@@ -100,6 +100,16 @@ class Rognage:
             self.vue.update()
             self.vue.change.emit()
 
+    def remplace(self, resultat):
+        """Le fichier a été réécrit : un cadre écrit n'a plus de sens ; un cadre non écrit suit la pose écrite."""
+        for cle in [c for c in self.cadres if c[0] == resultat.chemin]:
+            chemin, w, h, signature = cle
+            cadre = self.cadres.pop(cle)
+            if resultat.cadre is None and signature == resultat.avant:
+                nouveau = (chemin, *cadres.tournees(resultat.pose, w, h), resultat.apres)
+                self.cadres[nouveau] = cadres.tourner(cadre, resultat.pose, w, h)
+        self._geste = None
+
     def retirer(self):
         if self.image is not None and self.cadres.pop(self._cle(self.image), None) is not None:
             self._geste = None
