@@ -4,6 +4,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+## [1.4.0] - 2026-12-30
+
 ### Ajouté
 
 - « Enregistrer » sur l'original : même nom, même format. « Garder l'original à côté », coché à chaque fois, le renomme `<nom>_original` ; décoché, une confirmation nomme ce qui sera perdu. Remplacement par renommages, après relecture.
@@ -102,7 +104,8 @@ Première version publiée.
 - Copies : TIFF, avec ou sans réglages, en tuiles avec pyramide (au-delà de 3,9 Go, darktable ne les lit pas) ; vue dans le presse-papiers ; « Ouvrir avec… ».
 - Installation sans droits d'administration, recherche de mise à jour à la demande.
 
-[Non publié]: https://github.com/murypaul/depoli/compare/v1.3.0...HEAD
+[Non publié]: https://github.com/murypaul/depoli/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/murypaul/depoli/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/murypaul/depoli/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/murypaul/depoli/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/murypaul/depoli/compare/v1.0.0...v1.1.0
