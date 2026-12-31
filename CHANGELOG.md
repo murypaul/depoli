@@ -4,7 +4,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
-## [1.4.0] - 2026-12-30
+## [1.4.0] - 2026-12-31
 
 ### Ajouté
 
